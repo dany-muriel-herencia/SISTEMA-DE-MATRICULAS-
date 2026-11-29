@@ -80,7 +80,12 @@ $router->get('/api/v1/health', function (): void {
 // =========================================================================
 $router->post('/api/v1/auth/login', [AuthController::class, 'login']);
 $router->post('/api/v1/auth/logout', [AuthController::class, 'logout']);
+$router->get('/api/v1/auth/me', [AuthController::class, 'miPerfil']);
+$router->get('/api/v1/auth/roles', [AuthController::class, 'listarRoles']);
 $router->get('/api/v1/auth/usuarios', [AuthController::class, 'listarUsuarios']);
+$router->post('/api/v1/auth/usuarios/guardar', [AuthController::class, 'guardarUsuario']);
+$router->put('/api/v1/auth/usuarios/{idUsuario}', [AuthController::class, 'guardarUsuario']);
+$router->put('/api/v1/auth/usuarios/{idUsuario}/estado', [AuthController::class, 'cambiarEstadoUsuario']);
 $router->post('/api/v1/auth/roles/asignar', [AuthController::class, 'asignarRol']);
 $router->get('/api/v1/auth/auditoria', [AuthController::class, 'listarAuditoria']);
 
@@ -95,9 +100,12 @@ $router->get('/api/v1/students/{idEstudiante}/ficha-medica', [StudentController:
 // M04: GESTIÓN CURRICULAR, PLANES Y PRERREQUISITOS (ISSUE-04)
 // =========================================================================
 $router->get('/api/v1/academic/facultades', [AcademicController::class, 'listarFacultades']);
+$router->get('/api/v1/academic/planes', [AcademicController::class, 'listarPlanes']);
+$router->get('/api/v1/academic/periodos', [AcademicController::class, 'listarPeriodos']);
 $router->get('/api/v1/academic/planes/{idPlan}/malla', [AcademicController::class, 'obtenerMalla']);
 $router->get('/api/v1/academic/periodos/activo', [AcademicController::class, 'obtenerPeriodoActivo']);
 $router->post('/api/v1/academic/prerrequisitos/validar', [AcademicController::class, 'validarPrerrequisitos']);
+$router->post('/api/v1/academic/estructura/guardar', [AcademicController::class, 'guardarEstructura']);
 
 // =========================================================================
 // M07: HORARIOS, AULAS Y DETECCIÓN DE CRUCES (ISSUE-08)
@@ -111,6 +119,7 @@ $router->post('/api/v1/schedules/validar-cruce', [ScheduleController::class, 'va
 // M05 & M06: MATRÍCULA TRANSACCIONAL, COLA VIRTUAL Y EXCEPCIONES (ISSUE-05, ISSUE-07)
 // =========================================================================
 $router->post('/api/v1/enrollment/registrar-completa', [EnrollmentController::class, 'registrarMatriculaCompleta']);
+$router->post('/api/v1/enrollment/pre-validar', [EnrollmentController::class, 'preValidar']);
 $router->post('/api/v1/enrollment/pendiente', [EnrollmentController::class, 'crearPendiente']);
 $router->post('/api/v1/enrollment/confirmar', [EnrollmentController::class, 'confirmar']);
 $router->post('/api/v1/enrollment/curso/inscribir', [EnrollmentController::class, 'inscribirCurso']);
@@ -127,6 +136,7 @@ $router->post('/api/v1/enrollment/cola/abandonar', [EnrollmentController::class,
 $router->get('/api/v1/enrollment/cola/posicion/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'consultarPosicionCola']);
 
 // Lista de espera por sección llena
+$router->post('/api/v1/enrollment/espera/gestionar', [EnrollmentController::class, 'gestionarListaEspera']);
 $router->post('/api/v1/enrollment/espera/inscribir', [EnrollmentController::class, 'inscribirListaEspera']);
 $router->post('/api/v1/enrollment/espera/cancelar', [EnrollmentController::class, 'cancelarListaEspera']);
 $router->post('/api/v1/enrollment/espera/promover', [EnrollmentController::class, 'promoverListaEspera']);

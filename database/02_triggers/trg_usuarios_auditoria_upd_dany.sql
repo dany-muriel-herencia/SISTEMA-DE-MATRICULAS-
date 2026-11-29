@@ -13,7 +13,7 @@ USE bd_matricula_universitaria;
 DELIMITER $$
 
 DROP TRIGGER IF EXISTS trg_usuarios_auditoria_upd$$
-CREATE TRIGGER trg_usuarios_auditoria_upd -- Dany
+CREATE TRIGGER trg_usuarios_auditoria_upd 
 AFTER UPDATE ON usuarios
 FOR EACH ROW
 BEGIN

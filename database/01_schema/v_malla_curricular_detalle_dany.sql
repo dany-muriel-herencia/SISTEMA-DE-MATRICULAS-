@@ -8,7 +8,7 @@ USE bd_matricula_universitaria;
 -- Compatible con ONLY_FULL_GROUP_BY en MySQL 8.0+ / MariaDB 10.5+.
 -- =============================================================================
 
-CREATE OR REPLACE VIEW v_malla_curricular_detalle AS -- Dany
+CREATE OR REPLACE VIEW v_malla_curricular_detalle AS 
 SELECT
     mc.id_malla,
     f.id_facultad,

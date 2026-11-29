@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Modules\Matricula;
 
 use App\Core\Database;
+use PDO;
 
 /**
  * M05 & M06: Repositorio Transaccional de Matrícula, Cola en Vivo y Lista de Espera
@@ -18,11 +19,21 @@ final class EnrollmentRepository
         int $idPeriodo,
         ?int $idAdmin,
         ?string $numeroRd,
+        int $autorizarSobrepaso,
+        int $autorizarCruce,
         string $listaSeccionesCsv
     ): array {
         $res = Database::callStoredProcedure(
-            'CALL sp_registrar_matricula_completa(?, ?, ?, ?, ?, @p_id_matricula, @p_codigo_resp, @p_mensaje)',
-            [$idEstudiante, $idPeriodo, $idAdmin, $numeroRd, $listaSeccionesCsv],
+            'CALL sp_registrar_matricula_completa(?, ?, ?, ?, ?, ?, ?, @p_id_matricula, @p_codigo_resp, @p_mensaje)',
+            [
+                $idEstudiante,
+                $idPeriodo,
+                $idAdmin,
+                $numeroRd,
+                $autorizarSobrepaso,
+                $autorizarCruce,
+                $listaSeccionesCsv,
+            ],
             [
                 'idMatricula' => '@p_id_matricula',
                 'codigo' => '@p_codigo_resp',
@@ -73,11 +84,11 @@ final class EnrollmentRepository
         return $res['out'];
     }
 
-    public function retirarCurso(int $idMatricula, int $idSeccion): array
+    public function retirarCurso(int $idMatricula, int $idSeccion, ?int $idAdmin = null, ?string $motivo = null): array
     {
         $res = Database::callStoredProcedure(
-            'CALL sp_retirar_curso(?, ?, @p_codigo_resp, @p_mensaje)',
-            [$idMatricula, $idSeccion],
+            'CALL sp_retirar_curso_o_anular(?, ?, ?, ?, @p_codigo_resp, @p_mensaje)',
+            [$idMatricula, $idSeccion, $idAdmin, $motivo],
             [
                 'codigo' => '@p_codigo_resp',
                 'mensaje' => '@p_mensaje',
@@ -89,8 +100,8 @@ final class EnrollmentRepository
     public function anularMatricula(int $idMatricula, int $idAdmin, string $motivo): array
     {
         $res = Database::callStoredProcedure(
-            'CALL sp_anular_matricula(?, ?, ?, @p_codigo_resp, @p_mensaje)',
-            [$idMatricula, $idAdmin, $motivo],
+            'CALL sp_retirar_curso_o_anular(?, ?, ?, ?, @p_codigo_resp, @p_mensaje)',
+            [$idMatricula, null, $idAdmin, $motivo],
             [
                 'codigo' => '@p_codigo_resp',
                 'mensaje' => '@p_mensaje',
@@ -108,7 +119,7 @@ final class EnrollmentRepository
         int $creditosExtra
     ): array {
         $res = Database::callStoredProcedure(
-            'CALL sp_aplicar_excepcion(?, ?, ?, ?, ?, ?, @p_codigo_resp, @p_mensaje)',
+            'CALL sp_aplicar_excepcion_matricula(?, ?, ?, ?, ?, ?, @p_codigo_resp, @p_mensaje)',
             [$idMatricula, $idAdmin, $tipoExcepcion, $numeroRd, $descripcion, $creditosExtra],
             [
                 'codigo' => '@p_codigo_resp',
@@ -116,6 +127,49 @@ final class EnrollmentRepository
             ]
         );
         return $res['out'];
+    }
+
+    public function preValidarMatricula(
+        int $idEstudiante,
+        int $idPeriodo,
+        ?int $idMatricula = null,
+        ?int $idSeccion = null,
+        ?int $idCurso = null
+    ): array {
+        $pdo = Database::getConnection();
+
+        $stmtCred = $pdo->prepare('SELECT fn_creditos_permitidos(?, ?) AS creditos_permitidos');
+        $stmtCred->execute([$idEstudiante, $idPeriodo]);
+        $creditosPermitidos = (int)($stmtCred->fetchColumn() ?: 22);
+
+        $creditosActuales = 0;
+        if ($idMatricula !== null && $idMatricula > 0) {
+            $stmtAct = $pdo->prepare('SELECT fn_calcular_creditos_matricula(?) AS creditos_actuales');
+            $stmtAct->execute([$idMatricula]);
+            $creditosActuales = (int)($stmtAct->fetchColumn() ?: 0);
+        }
+
+        $cumplePrerrequisitos = null;
+        if ($idCurso !== null && $idCurso > 0) {
+            $stmtPre = $pdo->prepare('SELECT fn_validar_prerrequisitos(?, ?) AS cumple');
+            $stmtPre->execute([$idEstudiante, $idCurso]);
+            $cumplePrerrequisitos = ((int)$stmtPre->fetchColumn()) === 1;
+        }
+
+        $tieneCruce = null;
+        if ($idMatricula !== null && $idMatricula > 0 && $idSeccion !== null && $idSeccion > 0) {
+            $stmtCruce = $pdo->prepare('SELECT fn_detectar_cruce_horario(?, ?) AS cruce');
+            $stmtCruce->execute([$idMatricula, $idSeccion]);
+            $tieneCruce = ((int)$stmtCruce->fetchColumn()) === 1;
+        }
+
+        return [
+            'creditosPermitidos' => $creditosPermitidos,
+            'creditosActuales' => $creditosActuales,
+            'creditosDisponibles' => max($creditosPermitidos - $creditosActuales, 0),
+            'cumplePrerrequisitos' => $cumplePrerrequisitos,
+            'tieneCruce' => $tieneCruce,
+        ];
     }
 
     public function consultarMatricula(int $idEstudiante, int $idPeriodo): array
@@ -188,11 +242,11 @@ final class EnrollmentRepository
         return $res['rows'][0] ?? null;
     }
 
-    public function inscribirListaEspera(int $idMatricula, int $idSeccion): array
+    public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): array
     {
         $res = Database::callStoredProcedure(
-            'CALL sp_espera_inscribir(?, ?, @p_posicion, @p_codigo_resp, @p_mensaje)',
-            [$idMatricula, $idSeccion],
+            'CALL sp_espera_gestionar(?, ?, ?, @p_posicion, @p_codigo_resp, @p_mensaje)',
+            [strtoupper(trim($accion)), $idMatricula, $idSeccion],
             [
                 'posicion' => '@p_posicion',
                 'codigo' => '@p_codigo_resp',
@@ -202,17 +256,14 @@ final class EnrollmentRepository
         return $res['out'];
     }
 
+    public function inscribirListaEspera(int $idMatricula, int $idSeccion): array
+    {
+        return $this->gestionarListaEspera('INSCRIBIR', $idMatricula, $idSeccion);
+    }
+
     public function cancelarListaEspera(int $idMatricula, int $idSeccion): array
     {
-        $res = Database::callStoredProcedure(
-            'CALL sp_espera_cancelar(?, ?, @p_codigo_resp, @p_mensaje)',
-            [$idMatricula, $idSeccion],
-            [
-                'codigo' => '@p_codigo_resp',
-                'mensaje' => '@p_mensaje',
-            ]
-        );
-        return $res['out'];
+        return $this->gestionarListaEspera('CANCELAR', $idMatricula, $idSeccion);
     }
 
     public function promoverListaEspera(int $idSeccion): array
@@ -231,7 +282,10 @@ final class EnrollmentRepository
 
     public function consultarListaEspera(int $idMatricula): array
     {
-        $res = Database::callStoredProcedure('CALL sp_espera_consultar(?)', [$idMatricula]);
-        return $res['rows'];
+        $stmt = Database::getConnection()->prepare(
+            'SELECT * FROM v_lista_espera WHERE id_matricula = :id_matricula ORDER BY fecha_registro DESC'
+        );
+        $stmt->execute([':id_matricula' => $idMatricula]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 }
