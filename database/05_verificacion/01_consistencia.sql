@@ -35,6 +35,33 @@ LEFT JOIN detalle_matricula dm ON dm.id_seccion = s.id_seccion AND dm.estado = '
 GROUP BY s.id_seccion, s.id_periodo, s.codigo_seccion, c.nombre, s.vacantes_total, s.vacantes_ocupadas
 ORDER BY s.id_periodo, s.id_seccion;
 
+-- Verificación 3: inventario de objetos SQL en bd_matricula_universitaria
+SELECT 'TABLAS' AS tipo_objeto, COUNT(*) AS cantidad
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = 'bd_matricula_universitaria' AND TABLE_TYPE = 'BASE TABLE'
+UNION ALL
+SELECT 'VISTAS', COUNT(*)
+FROM information_schema.VIEWS
+WHERE TABLE_SCHEMA = 'bd_matricula_universitaria'
+UNION ALL
+SELECT 'FUNCIONES', COUNT(*)
+FROM information_schema.ROUTINES
+WHERE ROUTINE_SCHEMA = 'bd_matricula_universitaria' AND ROUTINE_TYPE = 'FUNCTION'
+UNION ALL
+SELECT 'PROCEDIMIENTOS', COUNT(*)
+FROM information_schema.ROUTINES
+WHERE ROUTINE_SCHEMA = 'bd_matricula_universitaria' AND ROUTINE_TYPE = 'PROCEDURE'
+UNION ALL
+SELECT 'TRIGGERS', COUNT(*)
+FROM information_schema.TRIGGERS
+WHERE TRIGGER_SCHEMA = 'bd_matricula_universitaria';
+
+-- Verificación 4: comprobantes emitidos con hash SHA-256 poblado por trg_comprobantes_hash_qr
+SELECT
+    COUNT(*) AS total_comprobantes,
+    SUM(IF(hash_qr IS NOT NULL AND CHAR_LENGTH(hash_qr) = 64, 1, 0)) AS con_hash_sha256
+FROM comprobantes;
+
 -- =============================================================================
 -- FIN DEL SCRIPT COMPLETO v4.0
 -- =============================================================================
