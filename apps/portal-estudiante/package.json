@@ -1,27 +1,33 @@
 {
   "name": "@sgau/portal-estudiante",
   "version": "1.0.0",
-  "description": "SPA del Portal del Estudiante SGAU - UNJBG",
+  "description": "Portal del Estudiante SGAU - UNJBG",
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview"
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@sgau/common-dtos": "*",
+    "axios": "^1.7.2",
+    "lucide-react": "^0.383.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.23.1",
-    "zustand": "^4.5.2",
-    "axios": "^1.7.2",
-    "lucide-react": "^0.383.0"
+    "zustand": "^4.5.2"
   },
   "devDependencies": {
+    "@testing-library/react": "^14.3.1",
     "@types/react": "^18.3.1",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.20",
+    "jsdom": "^31.0.1",
+    "postcss": "^8.4.47",
+    "tailwindcss": "^3.4.14",
     "typescript": "^5.4.5",
-    "vite": "^5.2.11"
+    "vite": "^5.2.11",
+    "vitest": "^1.6.1"
   }
 }

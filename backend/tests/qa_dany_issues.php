@@ -46,10 +46,10 @@ if (file_exists($envFile)) {
     }
 }
 
-use App\Core\Database;
-use App\Modules\Academico\AcademicRepository;
-use App\Modules\Auth\AuthRepository;
-use App\Modules\Matricula\EnrollmentRepository;
+use App\Infrastructure\Persistence\MySQLConnection;
+use App\Infrastructure\Persistence\Repositories\MySQLAcademicRepository;
+use App\Infrastructure\Persistence\Repositories\MySQLAuthRepository;
+use App\Infrastructure\Persistence\Repositories\MySQLEnrollmentRepository;
 
 // ============================================================================
 // MODO WORKER CONCURRENTE (--worker=idEst,idPeriodo,idSeccion)
@@ -57,7 +57,7 @@ use App\Modules\Matricula\EnrollmentRepository;
 foreach ($argv as $arg) {
     if (str_starts_with($arg, '--worker=')) {
         [$idEst, $idPer, $idSec] = array_map('intval', explode(',', substr($arg, 9)));
-        $repo = new EnrollmentRepository();
+        $repo = new MySQLEnrollmentRepository();
         $out = $repo->registrarMatriculaCompleta($idEst, $idPer, null, null, 0, 0, (string)$idSec);
         echo json_encode(['idEstudiante' => $idEst] + $out, JSON_UNESCAPED_UNICODE) . PHP_EOL;
         exit(0);
@@ -108,17 +108,17 @@ $check('Auditoría 0% ORM en backend/composer.json y backend/src', count($ormHit
 
 // Intentar conexión MySQL
 try {
-    $pdo = Database::getConnection();
+    $pdo = MySQLConnection::getConnection();
     $check('Conexión PDO nativa a MySQL 8.0', true, (string)($_ENV['DB_NAME'] ?? 'bd_matricula_universitaria'));
 } catch (Throwable $e) {
     $check('Conexión PDO nativa a MySQL 8.0', false, $e->getMessage());
-    echo "\nEjecuta primero en XAMPP: C:\\xampp\\mysql\\bin\\mysql.exe -u root --default-character-set=utf8mb4 < database/install_all.sql\n";
+    echo "\nEjecuta primero en XAMPP: C:\\xampp\\mysql\\bin\\mysql.exe -u root --default-character-set=utf8mb4 -e \"SOURCE install_all.sql;\"\n";
     exit(1);
 }
 
 // 2. ISSUE-02: Vista, SP y Trigger de Seguridad
 try {
-    $authRepo = new AuthRepository();
+    $authRepo = new MySQLAuthRepository();
     $usuarios = $authRepo->listarUsuarios();
     $kpis = $authRepo->obtenerKpisSeguridad();
     $check('ISSUE-02 v_usuarios_seguridad + KPIs', count($usuarios) > 0 && ($kpis['total_usuarios'] ?? 0) === count($usuarios), 'Total=' . ($kpis['total_usuarios'] ?? 0));
@@ -140,7 +140,7 @@ try {
 
 // 3. ISSUE-04: Malla, Prerrequisitos y Prevención de Ciclos
 try {
-    $acadRepo = new AcademicRepository();
+    $acadRepo = new MySQLAcademicRepository();
     $malla = $acadRepo->obtenerMallaPorPlan(1);
     $check('ISSUE-04 v_malla_curricular_detalle (Plan 1)', count($malla) >= 13, 'Cursos=' . count($malla));
 
@@ -162,7 +162,7 @@ try {
 
 // 4. ISSUE-05: Pre-validación de créditos y funciones
 try {
-    $enrRepo = new EnrollmentRepository();
+    $enrRepo = new MySQLEnrollmentRepository();
     $preEst1 = $enrRepo->preValidarMatricula(1, 2, 101, 1, 10);
     $preEst3 = $enrRepo->preValidarMatricula(3, 2, 102, 1, 10);
     $check('ISSUE-05 fn_creditos_permitidos (Est 1=26 mérito, Est 3=22 regular)', $preEst1['creditosPermitidos'] === 26 && $preEst3['creditosPermitidos'] === 22);

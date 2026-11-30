@@ -10,6 +10,9 @@
     "build": "npm run build --workspaces --if-present",
     "dev:portal-estudiante": "npm run dev --workspace=apps/portal-estudiante",
     "dev:portal-admin": "npm run dev --workspace=apps/portal-admin",
-    "serve:php-api": "php -S localhost:8000 -t backend/public"
+    "serve:php-api": "php -S localhost:8000 -t backend/public",
+    "test": "npm run test --workspaces --if-present",
+    "e2e": "php backend/tests/E2E/ApiSmokeTest.php",
+    "serve:php-api:xampp": "C:\\\\xampp\\\\php\\\\php.exe -S localhost:8000 -t backend/public"
   }
 }
