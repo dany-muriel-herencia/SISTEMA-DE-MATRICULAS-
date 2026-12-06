@@ -52,7 +52,10 @@ final class StudentUseCase
             'grupoSanguineo' => isset($body['grupoSanguineo']) ? (string)$body['grupoSanguineo'] : null,
             'pesoKg' => isset($body['pesoKg']) && $body['pesoKg'] !== '' ? (float)$body['pesoKg'] : null,
             'tallaM' => isset($body['tallaM']) && $body['tallaM'] !== '' ? (float)$body['tallaM'] : null,
-            'alergias' => isset($body['alergias']) ? (string)$body['alergias'] : null,
+            'alergias' => array_key_exists('alergias', $body) && $body['alergias'] !== null ? (string)$body['alergias'] : null,
+            'antecedentesMedicos' => array_key_exists('antecedentesMedicos', $body) && $body['antecedentesMedicos'] !== null ? (string)$body['antecedentesMedicos'] : null,
+            'contactoEmergenciaNombre' => array_key_exists('contactoEmergenciaNombre', $body) && $body['contactoEmergenciaNombre'] !== null ? (string)$body['contactoEmergenciaNombre'] : null,
+            'contactoEmergenciaTelefono' => array_key_exists('contactoEmergenciaTelefono', $body) && $body['contactoEmergenciaTelefono'] !== null ? (string)$body['contactoEmergenciaTelefono'] : null,
             'aptoMedico' => array_key_exists('aptoMedico', $body) && $body['aptoMedico'] !== null ? (!empty($body['aptoMedico']) ? 1 : 0) : null,
             'fechaExamen' => isset($body['fechaExamen']) ? (string)$body['fechaExamen'] : null,
         ];

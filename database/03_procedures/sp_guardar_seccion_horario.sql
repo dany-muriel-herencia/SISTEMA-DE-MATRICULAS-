@@ -45,6 +45,8 @@ proc_sec_hor: BEGIN
     DECLARE v_per_sec   SMALLINT UNSIGNED;
     DECLARE v_aula_sec  SMALLINT UNSIGNED;
     DECLARE v_doc_sec   INT UNSIGNED;
+    DECLARE v_sec_orig  INT UNSIGNED DEFAULT NULL;
+    DECLARE v_sec_dest  INT UNSIGNED DEFAULT NULL;
     DECLARE v_cruce     TINYINT(1) DEFAULT 0;
     DECLARE v_errno     INT;
     DECLARE v_msg       TEXT;
@@ -61,9 +63,9 @@ proc_sec_hor: BEGIN
     SET p_id_resultado = NULL;
     SET v_act = UPPER(TRIM(COALESCE(p_accion, '')));
 
-    IF v_act NOT IN ('GUARDAR_SECCION', 'AGREGAR_HORARIO', 'ELIMINAR_HORARIO', 'AMPLIAR_VACANTES') THEN
+    IF v_act NOT IN ('GUARDAR_SECCION', 'AGREGAR_HORARIO', 'EDITAR_HORARIO', 'ELIMINAR_HORARIO', 'AMPLIAR_VACANTES') THEN
         SET p_codigo_resp = 'ACCION_INVALIDA';
-        SET p_mensaje     = 'p_accion debe ser GUARDAR_SECCION, AGREGAR_HORARIO, ELIMINAR_HORARIO o AMPLIAR_VACANTES.';
+        SET p_mensaje     = 'p_accion debe ser GUARDAR_SECCION, AGREGAR_HORARIO, EDITAR_HORARIO, ELIMINAR_HORARIO o AMPLIAR_VACANTES.';
         LEAVE proc_sec_hor;
     END IF;
 
@@ -108,6 +110,17 @@ proc_sec_hor: BEGIN
                 LEAVE proc_sec_hor;
             END IF;
 
+            IF NOT EXISTS (
+                SELECT 1 FROM usuarios u
+                INNER JOIN roles r ON r.id_rol = u.id_rol
+                WHERE u.id_usuario = p_id_docente AND r.nombre_rol = 'DOCENTE' AND u.estado = 'ACTIVO'
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DOCENTE_NO_VALIDO';
+                SET p_mensaje     = 'El docente indicado no existe, no tiene rol DOCENTE o está inactivo.';
+                LEAVE proc_sec_hor;
+            END IF;
+
             INSERT INTO secciones (
                 id_periodo, id_curso, id_aula, id_docente, codigo_seccion, turno,
                 vacantes_total, vacantes_ocupadas, vacantes_extra
@@ -118,8 +131,8 @@ proc_sec_hor: BEGIN
             );
             SET p_id_resultado = LAST_INSERT_ID();
         ELSE
-            SELECT id_aula, vacantes_total, vacantes_ocupadas, vacantes_extra
-            INTO   v_aula_sec, v_vac_tot, v_vac_ocup, v_vac_ext
+            SELECT id_periodo, id_aula, id_docente, vacantes_total, vacantes_ocupadas, vacantes_extra
+            INTO   v_per_sec, v_aula_sec, v_doc_sec, v_vac_tot, v_vac_ocup, v_vac_ext
             FROM   secciones
             WHERE  id_seccion = p_id_seccion
             FOR UPDATE;
@@ -132,14 +145,34 @@ proc_sec_hor: BEGIN
             END IF;
 
             SET v_aula_sec = COALESCE(NULLIF(p_id_aula, 0), v_aula_sec);
+            SET v_doc_sec  = COALESCE(NULLIF(p_id_docente, 0), v_doc_sec);
             SET v_vac_tot  = COALESCE(p_vacantes_total, v_vac_tot);
             SET v_vac_ext  = COALESCE(p_vacantes_extra, v_vac_ext);
 
-            SELECT aforo_maximo INTO v_aforo FROM aulas WHERE id_aula = v_aula_sec;
-            IF v_vac_tot > COALESCE(v_aforo, 65535) THEN
+            SELECT aforo_maximo INTO v_aforo
+            FROM aulas WHERE id_aula = v_aula_sec AND estado = 'DISPONIBLE';
+            IF v_aforo IS NULL THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'AULA_NO_DISPONIBLE';
+                SET p_mensaje     = 'El aula indicada no existe o no está disponible.';
+                LEAVE proc_sec_hor;
+            END IF;
+
+            IF v_vac_tot > v_aforo THEN
                 ROLLBACK;
                 SET p_codigo_resp = 'EXCEDE_AFORO';
                 SET p_mensaje     = CONCAT('Las vacantes (', v_vac_tot, ') superan el aforo del aula (', v_aforo, ').');
+                LEAVE proc_sec_hor;
+            END IF;
+
+            IF NOT EXISTS (
+                SELECT 1 FROM usuarios u
+                INNER JOIN roles r ON r.id_rol = u.id_rol
+                WHERE u.id_usuario = v_doc_sec AND r.nombre_rol = 'DOCENTE' AND u.estado = 'ACTIVO'
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DOCENTE_NO_VALIDO';
+                SET p_mensaje     = 'El docente indicado no existe, no tiene rol DOCENTE o está inactivo.';
                 LEAVE proc_sec_hor;
             END IF;
 
@@ -150,9 +183,45 @@ proc_sec_hor: BEGIN
                 LEAVE proc_sec_hor;
             END IF;
 
+            IF EXISTS (
+                SELECT 1
+                FROM horarios_seccion h1
+                INNER JOIN horarios_seccion h2 ON h2.dia_semana = h1.dia_semana
+                INNER JOIN secciones s2 ON s2.id_seccion = h2.id_seccion
+                WHERE h1.id_seccion = p_id_seccion
+                  AND s2.id_periodo = v_per_sec
+                  AND s2.id_seccion <> p_id_seccion
+                  AND s2.id_aula = v_aula_sec
+                  AND h1.hora_inicio < h2.hora_fin
+                  AND h1.hora_fin > h2.hora_inicio
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'CRUCE_AULA';
+                SET p_mensaje     = 'El nuevo aula presenta cruce horario con otra sección en uno de los bloques existentes.';
+                LEAVE proc_sec_hor;
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM horarios_seccion h1
+                INNER JOIN horarios_seccion h2 ON h2.dia_semana = h1.dia_semana
+                INNER JOIN secciones s2 ON s2.id_seccion = h2.id_seccion
+                WHERE h1.id_seccion = p_id_seccion
+                  AND s2.id_periodo = v_per_sec
+                  AND s2.id_seccion <> p_id_seccion
+                  AND s2.id_docente = v_doc_sec
+                  AND h1.hora_inicio < h2.hora_fin
+                  AND h1.hora_fin > h2.hora_inicio
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'CRUCE_DOCENTE';
+                SET p_mensaje     = 'El nuevo docente presenta cruce horario con otra sección en uno de los bloques existentes.';
+                LEAVE proc_sec_hor;
+            END IF;
+
             UPDATE secciones
             SET id_aula        = v_aula_sec,
-                id_docente     = COALESCE(NULLIF(p_id_docente, 0), id_docente),
+                id_docente     = v_doc_sec,
                 codigo_seccion = COALESCE(NULLIF(UPPER(TRIM(p_codigo_seccion)), ''), codigo_seccion),
                 turno          = COALESCE(NULLIF(UPPER(TRIM(p_turno)), ''), turno),
                 vacantes_total = v_vac_tot,
@@ -210,6 +279,98 @@ proc_sec_hor: BEGIN
         VALUES (p_id_seccion, v_dia, p_hora_inicio, p_hora_fin);
         SET p_id_resultado = LAST_INSERT_ID();
 
+    ELSEIF v_act = 'EDITAR_HORARIO' THEN
+        IF COALESCE(p_id_horario, 0) = 0 THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'DATOS_INCOMPLETOS';
+            SET p_mensaje     = 'Debe indicar el bloque horario a editar.';
+            LEAVE proc_sec_hor;
+        END IF;
+
+        SET v_dia = UPPER(TRIM(COALESCE(p_dia_semana, '')));
+        IF v_dia NOT IN ('LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES', 'SABADO') THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'DIA_INVALIDO';
+            SET p_mensaje     = 'El día debe estar entre LUNES y SABADO.';
+            LEAVE proc_sec_hor;
+        END IF;
+
+        IF p_hora_inicio IS NULL OR p_hora_fin IS NULL OR p_hora_fin <= p_hora_inicio THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'HORARIO_INVALIDO';
+            SET p_mensaje     = 'La hora de fin debe ser posterior a la hora de inicio.';
+            LEAVE proc_sec_hor;
+        END IF;
+
+        SELECT id_seccion INTO v_sec_orig
+        FROM horarios_seccion
+        WHERE id_horario = p_id_horario
+        FOR UPDATE;
+
+        IF v_sec_orig IS NULL THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'HORARIO_NO_EXISTE';
+            SET p_mensaje     = 'No se encontró el bloque horario indicado.';
+            LEAVE proc_sec_hor;
+        END IF;
+
+        SET v_sec_dest = COALESCE(NULLIF(p_id_seccion, 0), v_sec_orig);
+
+        SELECT id_periodo, id_aula, id_docente
+        INTO   v_per_sec, v_aula_sec, v_doc_sec
+        FROM   secciones
+        WHERE  id_seccion = v_sec_dest
+        FOR UPDATE;
+
+        IF v_per_sec IS NULL THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'SECCION_NO_EXISTE';
+            SET p_mensaje     = 'La sección indicada no existe.';
+            LEAVE proc_sec_hor;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1
+            FROM horarios_seccion h2
+            INNER JOIN secciones s2 ON s2.id_seccion = h2.id_seccion
+            WHERE s2.id_periodo = v_per_sec
+              AND h2.id_horario <> p_id_horario
+              AND h2.dia_semana = v_dia
+              AND h2.hora_inicio < p_hora_fin
+              AND h2.hora_fin > p_hora_inicio
+              AND s2.id_aula = v_aula_sec
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CRUCE_AULA';
+            SET p_mensaje     = CONCAT('El aula ya está ocupada el ', v_dia, ' en ese horario.');
+            LEAVE proc_sec_hor;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1
+            FROM horarios_seccion h2
+            INNER JOIN secciones s2 ON s2.id_seccion = h2.id_seccion
+            WHERE s2.id_periodo = v_per_sec
+              AND h2.id_horario <> p_id_horario
+              AND h2.dia_semana = v_dia
+              AND h2.hora_inicio < p_hora_fin
+              AND h2.hora_fin > p_hora_inicio
+              AND s2.id_docente = v_doc_sec
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CRUCE_DOCENTE';
+            SET p_mensaje     = CONCAT('El docente ya dicta otra sección el ', v_dia, ' en ese horario.');
+            LEAVE proc_sec_hor;
+        END IF;
+
+        UPDATE horarios_seccion
+        SET id_seccion  = v_sec_dest,
+            dia_semana  = v_dia,
+            hora_inicio = p_hora_inicio,
+            hora_fin    = p_hora_fin
+        WHERE id_horario = p_id_horario;
+        SET p_id_resultado = p_id_horario;
+
     ELSEIF v_act = 'ELIMINAR_HORARIO' THEN
         DELETE FROM horarios_seccion WHERE id_horario = p_id_horario;
         IF ROW_COUNT() = 0 THEN
@@ -250,7 +411,7 @@ proc_sec_hor: BEGIN
     INSERT INTO auditoria (id_usuario, modulo, accion, tabla_afectada, id_registro, detalle)
     VALUES (
         p_id_admin, 'HORARIOS', v_act,
-        IF(v_act IN ('AGREGAR_HORARIO', 'ELIMINAR_HORARIO'), 'horarios_seccion', 'secciones'),
+        IF(v_act IN ('AGREGAR_HORARIO', 'EDITAR_HORARIO', 'ELIMINAR_HORARIO'), 'horarios_seccion', 'secciones'),
         p_id_resultado,
         CONCAT('Acción: ', v_act, ' | Sección: ', COALESCE(p_id_seccion, p_id_resultado))
     );

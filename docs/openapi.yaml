@@ -1,0 +1,1493 @@
+# Contrato OpenAPI del SGAU-UNJBG (API unica PHP 8.2 + PDO).
+# Generado a partir de backend/src/Presentation/Routes/api.php y validado con Redocly CLI en el CI.
+openapi: 3.0.3
+info:
+  title: SGAU-UNJBG API
+  version: 1.0.0
+  description: Sistema Integrado de Gestion Academica y Matricula Universitaria (UNJBG - FAIN - ESIS).
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: /
+    description: Mismo host donde se despliega la API (local en http://localhost:8000)
+security:
+  - bearerAuth: []
+tags:
+  - name: Autenticacion
+    description: Endpoints del modulo Autenticacion.
+  - name: Estudiantes
+    description: Endpoints del modulo Estudiantes.
+  - name: Academico
+    description: Endpoints del modulo Academico.
+  - name: Horarios
+    description: Endpoints del modulo Horarios.
+  - name: Matricula
+    description: Endpoints del modulo Matricula.
+  - name: Finanzas
+    description: Endpoints del modulo Finanzas.
+  - name: Reportes
+    description: Endpoints del modulo Reportes.
+  - name: Rectificacion
+    description: Endpoints del modulo Rectificacion.
+  - name: Salud
+    description: Endpoints del modulo Salud.
+paths:
+  /api/v1/health:
+    get:
+      tags: [Salud]
+      summary: Health Check
+      operationId: health_check
+      security: []
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/login:
+    post:
+      tags: [Autenticacion]
+      summary: Login
+      operationId: auth_login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/logout:
+    post:
+      tags: [Autenticacion]
+      summary: Logout
+      operationId: auth_logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/me:
+    get:
+      tags: [Autenticacion]
+      summary: Mi Perfil
+      operationId: auth_miPerfil
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/roles:
+    get:
+      tags: [Autenticacion]
+      summary: Listar Roles
+      operationId: auth_listarRoles
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/usuarios:
+    get:
+      tags: [Autenticacion]
+      summary: Listar Usuarios
+      operationId: auth_listarUsuarios
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/usuarios/guardar:
+    post:
+      tags: [Autenticacion]
+      summary: Guardar Usuario
+      operationId: auth_guardarUsuario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/usuarios/{idUsuario}:
+    put:
+      tags: [Autenticacion]
+      summary: Guardar Usuario
+      operationId: auth_guardarUsuario_put
+      parameters:
+        - name: idUsuario
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/usuarios/{idUsuario}/estado:
+    put:
+      tags: [Autenticacion]
+      summary: Cambiar Estado Usuario
+      operationId: auth_cambiarEstadoUsuario
+      parameters:
+        - name: idUsuario
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/roles/asignar:
+    post:
+      tags: [Autenticacion]
+      summary: Asignar Rol
+      operationId: auth_asignarRol
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/auth/auditoria:
+    get:
+      tags: [Autenticacion]
+      summary: Listar Auditoria
+      operationId: auth_listarAuditoria
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students:
+    get:
+      tags: [Estudiantes]
+      summary: Listar
+      operationId: student_listar
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students/guardar:
+    post:
+      tags: [Estudiantes]
+      summary: Guardar
+      operationId: student_guardar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students/{idEstudiante}:
+    put:
+      tags: [Estudiantes]
+      summary: Guardar
+      operationId: student_guardar_put
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students/{idEstudiante}/resolucion:
+    post:
+      tags: [Estudiantes]
+      summary: Aplicar Resolucion
+      operationId: student_aplicarResolucion
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students/{idEstudiante}/kardex:
+    get:
+      tags: [Estudiantes]
+      summary: Obtener Kardex
+      operationId: student_obtenerKardex
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/students/{idEstudiante}/ficha-medica:
+    get:
+      tags: [Estudiantes]
+      summary: Obtener Ficha Medica
+      operationId: student_obtenerFichaMedica
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/facultades:
+    get:
+      tags: [Academico]
+      summary: Listar Facultades
+      operationId: academic_listarFacultades
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/planes:
+    get:
+      tags: [Academico]
+      summary: Listar Planes
+      operationId: academic_listarPlanes
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/periodos:
+    get:
+      tags: [Academico]
+      summary: Listar Periodos
+      operationId: academic_listarPeriodos
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/planes/{idPlan}/malla:
+    get:
+      tags: [Academico]
+      summary: Obtener Malla
+      operationId: academic_obtenerMalla
+      parameters:
+        - name: idPlan
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/periodos/activo:
+    get:
+      tags: [Academico]
+      summary: Obtener Periodo Activo
+      operationId: academic_obtenerPeriodoActivo
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/prerrequisitos/validar:
+    post:
+      tags: [Academico]
+      summary: Validar Prerrequisitos
+      operationId: academic_validarPrerrequisitos
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/academic/estructura/guardar:
+    post:
+      tags: [Academico]
+      summary: Guardar Estructura
+      operationId: academic_guardarEstructura
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/vacantes/{idPeriodo}:
+    get:
+      tags: [Horarios]
+      summary: Consultar Vacantes
+      operationId: schedule_consultarVacantes
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/secciones/{idCurso}:
+    get:
+      tags: [Horarios]
+      summary: Listar Secciones Por Curso
+      operationId: schedule_listarSeccionesPorCurso
+      parameters:
+        - name: idCurso
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/aulas:
+    get:
+      tags: [Horarios]
+      summary: Listar Aulas
+      operationId: schedule_listarAulas
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/bloques/{idPeriodo}:
+    get:
+      tags: [Horarios]
+      summary: Listar Bloques Horario
+      operationId: schedule_listarBloquesHorario
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/docentes:
+    get:
+      tags: [Horarios]
+      summary: Listar Docentes
+      operationId: schedule_listarDocentes
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/aulas/guardar:
+    post:
+      tags: [Horarios]
+      summary: Guardar Aula
+      operationId: schedule_guardarAula
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/secciones/guardar:
+    post:
+      tags: [Horarios]
+      summary: Guardar Seccion Horario
+      operationId: schedule_guardarSeccionHorario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/validar-cruce:
+    post:
+      tags: [Horarios]
+      summary: Validar Cruce Horario
+      operationId: schedule_validarCruceHorario
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/schedules/validar-cruce-aula-docente:
+    post:
+      tags: [Horarios]
+      summary: Validar Cruce Aula Docente
+      operationId: schedule_validarCruceAulaDocente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/registrar-completa:
+    post:
+      tags: [Matricula]
+      summary: Registrar Matricula Completa
+      operationId: enrollment_registrarMatriculaCompleta
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/pre-validar:
+    post:
+      tags: [Matricula]
+      summary: Pre Validar
+      operationId: enrollment_preValidar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/pendiente:
+    post:
+      tags: [Matricula]
+      summary: Crear Pendiente
+      operationId: enrollment_crearPendiente
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/confirmar:
+    post:
+      tags: [Matricula]
+      summary: Confirmar
+      operationId: enrollment_confirmar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/curso/inscribir:
+    post:
+      tags: [Matricula]
+      summary: Inscribir Curso
+      operationId: enrollment_inscribirCurso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/curso/retirar:
+    post:
+      tags: [Matricula]
+      summary: Retirar Curso
+      operationId: enrollment_retirarCurso
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/anular:
+    post:
+      tags: [Matricula]
+      summary: Anular
+      operationId: enrollment_anular
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/excepcion:
+    post:
+      tags: [Matricula]
+      summary: Aplicar Excepcion
+      operationId: enrollment_aplicarExcepcion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/consultar/{idEstudiante}/{idPeriodo}:
+    get:
+      tags: [Matricula]
+      summary: Consultar Matricula
+      operationId: enrollment_consultarMatricula
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/oferta/{idEstudiante}/{idPeriodo}:
+    get:
+      tags: [Matricula]
+      summary: Listar Oferta Estudiante
+      operationId: enrollment_listarOfertaEstudiante
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/{idPeriodo}:
+    get:
+      tags: [Matricula]
+      summary: Listar Cola Periodo
+      operationId: enrollment_listarColaPeriodo
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/ingresar:
+    post:
+      tags: [Matricula]
+      summary: Ingresar Cola
+      operationId: enrollment_ingresarCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/priorizar:
+    post:
+      tags: [Matricula]
+      summary: Priorizar Cola
+      operationId: enrollment_priorizarCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/atender-siguiente:
+    post:
+      tags: [Matricula]
+      summary: Atender Siguiente Cola
+      operationId: enrollment_atenderSiguienteCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/finalizar:
+    post:
+      tags: [Matricula]
+      summary: Finalizar Turno Cola
+      operationId: enrollment_finalizarTurnoCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/abandonar:
+    post:
+      tags: [Matricula]
+      summary: Abandonar Cola
+      operationId: enrollment_abandonarCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/expirar:
+    post:
+      tags: [Matricula]
+      summary: Expirar Turnos Cola
+      operationId: enrollment_expirarTurnosCola
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/cola/posicion/{idEstudiante}/{idPeriodo}:
+    get:
+      tags: [Matricula]
+      summary: Consultar Posicion Cola
+      operationId: enrollment_consultarPosicionCola
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/espera/gestionar:
+    post:
+      tags: [Matricula]
+      summary: Gestionar Lista Espera
+      operationId: enrollment_gestionarListaEspera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/espera/inscribir:
+    post:
+      tags: [Matricula]
+      summary: Inscribir Lista Espera
+      operationId: enrollment_inscribirListaEspera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/espera/cancelar:
+    post:
+      tags: [Matricula]
+      summary: Cancelar Lista Espera
+      operationId: enrollment_cancelarListaEspera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/espera/promover:
+    post:
+      tags: [Matricula]
+      summary: Promover Lista Espera
+      operationId: enrollment_promoverListaEspera
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/enrollment/espera/{idMatricula}:
+    get:
+      tags: [Matricula]
+      summary: Consultar Lista Espera
+      operationId: enrollment_consultarListaEspera
+      parameters:
+        - name: idMatricula
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/conceptos:
+    get:
+      tags: [Finanzas]
+      summary: Listar Conceptos
+      operationId: finance_listarConceptos
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/conceptos/guardar:
+    post:
+      tags: [Finanzas]
+      summary: Guardar Concepto
+      operationId: finance_guardarConcepto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/cuotas/generar:
+    post:
+      tags: [Finanzas]
+      summary: Generar Cuotas
+      operationId: finance_generarCuotas
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/deudas/{idEstudiante}:
+    get:
+      tags: [Finanzas]
+      summary: Listar Deudas Estudiante
+      operationId: finance_listarDeudasEstudiante
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/comprobantes/{idEstudiante}:
+    get:
+      tags: [Finanzas]
+      summary: Listar Comprobantes Estudiante
+      operationId: finance_listarComprobantesEstudiante
+      parameters:
+        - name: idEstudiante
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/morosos:
+    get:
+      tags: [Finanzas]
+      summary: Listar Morosos
+      operationId: finance_listarMorosos
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/seguimiento:
+    get:
+      tags: [Finanzas]
+      summary: Listar Seguimiento
+      operationId: finance_listarSeguimiento
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/resumen:
+    get:
+      tags: [Finanzas]
+      summary: Obtener Resumen
+      operationId: finance_obtenerResumen
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/finance/pagos/ventanilla:
+    post:
+      tags: [Finanzas]
+      summary: Registrar Pago
+      operationId: finance_registrarPago
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/constancia/{idMatricula}:
+    get:
+      tags: [Reportes]
+      summary: Emitir Constancia Qr
+      operationId: report_emitirConstanciaQr
+      parameters:
+        - name: idMatricula
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/padron:
+    get:
+      tags: [Reportes]
+      summary: Obtener Padron
+      operationId: report_obtenerPadron
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/demanda/{idPeriodo}:
+    get:
+      tags: [Reportes]
+      summary: Obtener Demanda
+      operationId: report_obtenerDemanda
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/nomina/{idSeccion}:
+    get:
+      tags: [Reportes]
+      summary: Obtener Nomina Seccion
+      operationId: report_obtenerNominaSeccion
+      parameters:
+        - name: idSeccion
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/actas/{idSeccion}:
+    get:
+      tags: [Reportes]
+      summary: Emitir Acta Evaluacion
+      operationId: report_emitirActaEvaluacion
+      parameters:
+        - name: idSeccion
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/rendimiento/{idPeriodo}:
+    get:
+      tags: [Reportes]
+      summary: Obtener Rendimiento
+      operationId: report_obtenerRendimiento
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/morosos/{idPeriodo}:
+    get:
+      tags: [Reportes]
+      summary: Obtener Morosos
+      operationId: report_obtenerMorosos
+      parameters:
+        - name: idPeriodo
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/notas/registrar:
+    post:
+      tags: [Reportes]
+      summary: Registrar Nota
+      operationId: report_registrarNota
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/reporting/cierre-semestre:
+    post:
+      tags: [Reportes]
+      summary: Cerrar Semestre
+      operationId: report_cerrarSemestre
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/rectification/pendientes:
+    get:
+      tags: [Rectificacion]
+      summary: Listar Pendientes
+      operationId: rectification_listarPendientes
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/rectification/solicitar:
+    post:
+      tags: [Rectificacion]
+      summary: Solicitar
+      operationId: rectification_solicitar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/rectification/aprobar:
+    post:
+      tags: [Rectificacion]
+      summary: Aprobar
+      operationId: rectification_aprobar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/rectification/rechazar:
+    post:
+      tags: [Rectificacion]
+      summary: Rechazar
+      operationId: rectification_rechazar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /api/v1/rectification/procesar:
+    post:
+      tags: [Rectificacion]
+      summary: Procesar
+      operationId: rectification_procesar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Success'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      required: [ok, codigo, mensaje]
+      properties:
+        ok:
+          type: boolean
+        codigo:
+          type: string
+          example: EXITO
+        mensaje:
+          type: string
+        data:
+          type: object
+          nullable: true
+          additionalProperties: true
+        detalles:
+          type: object
+          nullable: true
+          additionalProperties: true
+  responses:
+    Success:
+      description: Operacion exitosa.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'
+    Error:
+      description: Error de validacion, autenticacion o negocio.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiResponse'

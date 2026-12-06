@@ -24,15 +24,45 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
 
     public function consultarVacantesPorPeriodo(int $idPeriodo, ?int $ciclo = null): array
     {
-        $sql = 'SELECT * FROM v_horarios_y_demanda_secciones WHERE id_periodo = :id_periodo';
+        $sql = <<<'SQL'
+            SELECT
+                v.*,
+                COALESCE(mc.id_facultad, a_ref.id_facultad) AS id_facultad,
+                COALESCE(mc.facultad, f_ref.nombre) AS facultad,
+                mc.id_escuela,
+                mc.codigo_escuela,
+                mc.escuela,
+                mc.id_plan,
+                mc.codigo_plan
+            FROM v_horarios_y_demanda_secciones v
+            INNER JOIN aulas a_ref ON a_ref.id_aula = v.id_aula
+            INNER JOIN facultades f_ref ON f_ref.id_facultad = a_ref.id_facultad
+            LEFT JOIN (
+                SELECT
+                    mc_i.id_curso,
+                    MIN(pe_i.id_plan) AS id_plan,
+                    MIN(pe_i.codigo_plan) AS codigo_plan,
+                    MIN(ep_i.id_escuela) AS id_escuela,
+                    MIN(ep_i.codigo_escuela) AS codigo_escuela,
+                    MIN(ep_i.nombre) AS escuela,
+                    MIN(f_i.id_facultad) AS id_facultad,
+                    MIN(f_i.nombre) AS facultad
+                FROM malla_curricular mc_i
+                INNER JOIN planes_estudio pe_i ON pe_i.id_plan = mc_i.id_plan
+                INNER JOIN escuelas_profesionales ep_i ON ep_i.id_escuela = pe_i.id_escuela
+                INNER JOIN facultades f_i ON f_i.id_facultad = ep_i.id_facultad
+                GROUP BY mc_i.id_curso
+            ) mc ON mc.id_curso = v.id_curso
+            WHERE v.id_periodo = :id_periodo
+        SQL;
         $params = [':id_periodo' => $idPeriodo];
 
         if ($ciclo !== null && $ciclo > 0) {
-            $sql .= ' AND ciclo = :ciclo';
+            $sql .= ' AND v.ciclo = :ciclo';
             $params[':ciclo'] = $ciclo;
         }
 
-        $sql .= ' ORDER BY codigo_curso ASC, codigo_seccion ASC';
+        $sql .= ' ORDER BY v.codigo_curso ASC, v.codigo_seccion ASC';
         $stmt = $this->pdo->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
@@ -56,7 +86,7 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
 
     public function listarAulas(?string $estado = null): array
     {
-        $sql = 'SELECT a.*, f.codigo_facultad FROM aulas a INNER JOIN facultades f ON f.id_facultad = a.id_facultad';
+        $sql = 'SELECT a.*, f.codigo_facultad, f.nombre AS facultad FROM aulas a INNER JOIN facultades f ON f.id_facultad = a.id_facultad';
         $params = [];
         if ($estado !== null && trim($estado) !== '') {
             $sql .= ' WHERE a.estado = :estado';
@@ -82,6 +112,14 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
                 c.creditos,
                 c.tipo AS tipo_curso,
                 COALESCE(mc.ciclo, 1) AS ciclo,
+                COALESCE(mc.id_facultad, a.id_facultad) AS id_facultad,
+                COALESCE(mc.codigo_facultad, fa.codigo_facultad) AS codigo_facultad,
+                COALESCE(mc.facultad, fa.nombre) AS facultad,
+                mc.id_escuela,
+                mc.codigo_escuela,
+                mc.escuela,
+                mc.id_plan,
+                mc.codigo_plan,
                 s.codigo_seccion,
                 s.turno,
                 s.id_aula,
@@ -101,11 +139,25 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
             INNER JOIN secciones s ON s.id_seccion = hs.id_seccion
             INNER JOIN cursos c ON c.id_curso = s.id_curso
             INNER JOIN aulas a ON a.id_aula = s.id_aula
+            INNER JOIN facultades fa ON fa.id_facultad = a.id_facultad
             INNER JOIN usuarios doc ON doc.id_usuario = s.id_docente
             LEFT JOIN (
-                SELECT id_curso, MIN(ciclo) AS ciclo
-                FROM malla_curricular
-                GROUP BY id_curso
+                SELECT
+                    mc_i.id_curso,
+                    MIN(mc_i.ciclo) AS ciclo,
+                    MIN(pe_i.id_plan) AS id_plan,
+                    MIN(pe_i.codigo_plan) AS codigo_plan,
+                    MIN(ep_i.id_escuela) AS id_escuela,
+                    MIN(ep_i.codigo_escuela) AS codigo_escuela,
+                    MIN(ep_i.nombre) AS escuela,
+                    MIN(f_i.id_facultad) AS id_facultad,
+                    MIN(f_i.codigo_facultad) AS codigo_facultad,
+                    MIN(f_i.nombre) AS facultad
+                FROM malla_curricular mc_i
+                INNER JOIN planes_estudio pe_i ON pe_i.id_plan = mc_i.id_plan
+                INNER JOIN escuelas_profesionales ep_i ON ep_i.id_escuela = pe_i.id_escuela
+                INNER JOIN facultades f_i ON f_i.id_facultad = ep_i.id_facultad
+                GROUP BY mc_i.id_curso
             ) mc ON mc.id_curso = c.id_curso
             WHERE s.id_periodo = :id_periodo
         SQL;

@@ -29,10 +29,18 @@ BEGIN
         e.id_estudiante,
         e.codigo_universitario,
         CONCAT(u.apellidos, ', ', u.nombres) AS estudiante,
+        f.id_facultad,
+        f.nombre AS facultad,
+        ep.nombre AS escuela,
         e.id_plan,
+        pe.codigo_plan,
+        pe.nombre_plan,
         e.ciclo_actual,
         e.estado_academico,
         e.promedio_semestre_anterior,
+        pa.codigo_periodo,
+        pa.anio,
+        pa.semestre,
         fn_creditos_permitidos(e.id_estudiante, p_id_periodo) AS creditos_permitidos,
         m.id_matricula,
         m.nro_constancia,
@@ -46,7 +54,11 @@ BEGIN
             NULL
         ) AS hash_qr_constancia
     FROM estudiantes e
-    INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
+    INNER JOIN usuarios u              ON u.id_usuario = e.id_usuario
+    INNER JOIN escuelas_profesionales ep ON ep.id_escuela = e.id_escuela
+    INNER JOIN facultades f            ON f.id_facultad = ep.id_facultad
+    INNER JOIN planes_estudio pe       ON pe.id_plan = e.id_plan
+    INNER JOIN periodos_academicos pa  ON pa.id_periodo = p_id_periodo
     LEFT JOIN matriculas m
         ON m.id_estudiante = e.id_estudiante
        AND m.id_periodo    = p_id_periodo
@@ -92,7 +104,37 @@ BEGIN
             ),
             1,
             0
-        ) AS ya_inscrito
+        ) AS ya_inscrito,
+        IF(
+            EXISTS (
+                SELECT 1
+                FROM detalle_matricula dm
+                INNER JOIN matriculas mat       ON mat.id_matricula = dm.id_matricula
+                INNER JOIN secciones sec        ON sec.id_seccion = dm.id_seccion
+                INNER JOIN periodos_academicos pa ON pa.id_periodo = mat.id_periodo
+                WHERE mat.id_estudiante = p_id_estudiante
+                  AND sec.id_curso      = c.id_curso
+                  AND mat.estado       <> 'ANULADA'
+                  AND (
+                        (dm.estado = 'INSCRITO' AND dm.nota_final IS NOT NULL AND dm.nota_final >= 10.50 AND pa.estado = 'CERRADO')
+                        OR dm.estado = 'CONVALIDADO'
+                      )
+            ),
+            1,
+            0
+        ) AS ya_aprobado,
+        (
+            SELECT COUNT(*)
+            FROM detalle_matricula dm
+            INNER JOIN matriculas mat ON mat.id_matricula = dm.id_matricula
+            INNER JOIN secciones sec  ON sec.id_seccion = dm.id_seccion
+            WHERE mat.id_estudiante = p_id_estudiante
+              AND sec.id_curso      = c.id_curso
+              AND mat.estado       <> 'ANULADA'
+              AND dm.estado         = 'INSCRITO'
+              AND dm.nota_final IS NOT NULL
+              AND dm.nota_final     < 10.50
+        ) AS veces_desaprobado
     FROM secciones s
     INNER JOIN cursos c             ON c.id_curso = s.id_curso
     INNER JOIN malla_curricular mc  ON mc.id_curso = c.id_curso AND mc.id_plan = v_id_plan

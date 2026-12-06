@@ -92,7 +92,7 @@ final class MySQLStudentRepository implements StudentRepositoryInterface
     public function guardarEstudianteFicha(array $p, int $idAdmin): array
     {
         $res = MySQLConnection::callStoredProcedure(
-            'CALL sp_guardar_estudiante_ficha(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @p_id_resultado, @p_codigo_univ, @p_codigo_resp, @p_mensaje)',
+            'CALL sp_guardar_estudiante_ficha(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, @p_id_resultado, @p_codigo_univ, @p_codigo_resp, @p_mensaje)',
             [
                 $p['idEstudiante'] ?? null,
                 $p['email'] ?? null,
@@ -109,6 +109,9 @@ final class MySQLStudentRepository implements StudentRepositoryInterface
                 $p['pesoKg'] ?? null,
                 $p['tallaM'] ?? null,
                 $p['alergias'] ?? null,
+                $p['antecedentesMedicos'] ?? null,
+                $p['contactoEmergenciaNombre'] ?? null,
+                $p['contactoEmergenciaTelefono'] ?? null,
                 $p['aptoMedico'] ?? null,
                 $p['fechaExamen'] ?? null,
                 $idAdmin,

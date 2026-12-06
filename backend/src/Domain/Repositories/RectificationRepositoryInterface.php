@@ -11,6 +11,8 @@ interface RectificationRepositoryInterface
 {
     public function listarPendientes(?int $idPeriodo = null): array;
 
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool;
+
     public function solicitar(
         int $idMatricula,
         string $tipoMovimiento,

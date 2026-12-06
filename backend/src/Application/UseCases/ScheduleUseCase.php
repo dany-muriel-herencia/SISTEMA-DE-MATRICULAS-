@@ -84,7 +84,7 @@ final class ScheduleUseCase
     public function guardarSeccionHorario(array $body, int $idAdmin): SpResult
     {
         $payload = [
-            'accion' => strtoupper(trim((string)($body['accion'] ?? 'GUARDAR_SECCION'))),
+            'accion' => strtoupper(trim((string)($body['accion'] ?? $body['modo'] ?? 'GUARDAR_SECCION'))),
             'idSeccion' => isset($body['idSeccion']) && (int)$body['idSeccion'] > 0 ? (int)$body['idSeccion'] : null,
             'idPeriodo' => isset($body['idPeriodo']) ? (int)$body['idPeriodo'] : null,
             'idCurso' => isset($body['idCurso']) ? (int)$body['idCurso'] : null,

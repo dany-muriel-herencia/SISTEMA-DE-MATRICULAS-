@@ -27,7 +27,8 @@ final class AcademicController
 
     public function listarFacultades(): void
     {
-        ApiResponse::success($this->useCase()->listarFacultades());
+        $incluirInactivas = isset($_GET['incluirInactivas']) && (string)$_GET['incluirInactivas'] === '1';
+        ApiResponse::success($this->useCase()->listarFacultades($incluirInactivas));
     }
 
     public function listarPlanes(): void

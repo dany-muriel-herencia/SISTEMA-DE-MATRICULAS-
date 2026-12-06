@@ -21,15 +21,16 @@ final class MySQLAcademicRepository implements AcademicRepositoryInterface
         $this->pdo = MySQLConnection::getConnection();
     }
 
-    public function listarFacultadesYEscuelas(): array
+    public function listarFacultadesYEscuelas(bool $incluirInactivas = false): array
     {
-        $sql = <<<'SQL'
-            SELECT f.id_facultad, f.codigo_facultad, f.nombre AS facultad, f.decano,
+        $where = $incluirInactivas ? '' : 'WHERE f.activo = 1';
+        $sql = <<<SQL
+            SELECT f.id_facultad, f.codigo_facultad, f.nombre AS facultad, f.decano, f.activo,
                    ep.id_escuela, ep.codigo_escuela, ep.nombre AS escuela, ep.director
             FROM facultades f
             LEFT JOIN escuelas_profesionales ep ON ep.id_facultad = f.id_facultad
-            WHERE f.activo = 1
-            ORDER BY f.id_facultad ASC, ep.id_escuela ASC
+            {$where}
+            ORDER BY f.activo DESC, f.id_facultad ASC, ep.id_escuela ASC
         SQL;
         return $this->pdo->query($sql)->fetchAll(PDO::FETCH_ASSOC);
     }
@@ -38,7 +39,8 @@ final class MySQLAcademicRepository implements AcademicRepositoryInterface
     {
         $sql = <<<'SQL'
             SELECT pe.id_plan, pe.id_escuela, ep.codigo_escuela, ep.nombre AS escuela,
-                   pe.codigo_plan, pe.nombre_plan, pe.anio_vigencia, pe.creditos_totales, pe.estado
+                   pe.codigo_plan, pe.nombre_plan, pe.anio_vigencia, pe.creditos_totales, pe.estado,
+                   (SELECT COUNT(*) FROM malla_curricular mc WHERE mc.id_plan = pe.id_plan) AS total_cursos
             FROM planes_estudio pe
             INNER JOIN escuelas_profesionales ep ON ep.id_escuela = pe.id_escuela
         SQL;

@@ -12,6 +12,8 @@ import {
   Loader2,
   Cpu,
   CheckCircle2,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -132,7 +134,7 @@ export const AcademicoView: React.FC = () => {
     setLoading(true);
     try {
       const [rFac, rPlan, rPer] = await Promise.all([
-        api.get<ApiResponse<FacultadEscuelaRow[]>>('/academic/facultades'),
+        api.get<ApiResponse<FacultadEscuelaRow[]>>('/academic/facultades?incluirInactivas=1'),
         api.get<ApiResponse<PlanEstudioRow[]>>('/academic/planes'),
         api.get<ApiResponse<PeriodoAcademico[]>>('/academic/periodos'),
       ]);
@@ -194,6 +196,7 @@ export const AcademicoView: React.FC = () => {
         codigo_facultad: string;
         facultad: string;
         decano: string;
+        activo: number;
         escuelas: {
           id_escuela: number;
           codigo_escuela: string;
@@ -210,6 +213,7 @@ export const AcademicoView: React.FC = () => {
           codigo_facultad: r.codigo_facultad,
           facultad: r.facultad,
           decano: r.decano || 'Sin asignar',
+          activo: r.activo ?? 1,
           escuelas: [],
         });
       }
@@ -274,6 +278,7 @@ export const AcademicoView: React.FC = () => {
       codigo: string;
       nombre: string;
       extraTexto: string;
+      activo?: number;
     }
   ) => {
     setFacForm({
@@ -283,7 +288,7 @@ export const AcademicoView: React.FC = () => {
       codigo: data?.codigo || '',
       nombre: data?.nombre || '',
       extraTexto: data?.extraTexto || '',
-      num1: entidad === 'FACULTAD' ? 1 : 5,
+      num1: entidad === 'FACULTAD' ? (data?.activo ?? 1) : 5,
     });
     setFacModalOpen(true);
   };
@@ -303,7 +308,7 @@ export const AcademicoView: React.FC = () => {
         payload.idFacultad = facForm.idPadre;
         payload.duracionAnios = facForm.num1;
       } else {
-        payload.activo = 1;
+        payload.activo = facForm.num1;
       }
 
       const { data } = await api.post<ApiResponse>('/academic/estructura/guardar', payload);
@@ -421,6 +426,30 @@ export const AcademicoView: React.FC = () => {
 
   const handleSavePeriodo = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (
+      periodoForm.fechaInicio &&
+      periodoForm.fechaFin &&
+      new Date(periodoForm.fechaFin) <= new Date(periodoForm.fechaInicio)
+    ) {
+      showToast('La fecha fin de clases debe ser posterior a la fecha de inicio.', 'warning');
+      return;
+    }
+    if (
+      periodoForm.inicioMatricula &&
+      periodoForm.finMatricula &&
+      new Date(periodoForm.finMatricula) <= new Date(periodoForm.inicioMatricula)
+    ) {
+      showToast('La fecha fin de matrícula debe ser posterior al inicio de matrícula.', 'warning');
+      return;
+    }
+    if (
+      periodoForm.inicioRectificacion &&
+      periodoForm.finRectificacion &&
+      new Date(periodoForm.finRectificacion) <= new Date(periodoForm.inicioRectificacion)
+    ) {
+      showToast('La fecha fin de rectificación debe ser posterior al inicio de rectificación.', 'warning');
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -475,6 +504,39 @@ export const AcademicoView: React.FC = () => {
       ),
     [malla, cursoForm.ciclo, cursoForm.idRegistro]
   );
+
+  const currentCoursePrereqs = useMemo(() => {
+    if (!cursoForm.idRegistro) return [];
+    const target = malla.find((c) => c.id_curso === cursoForm.idRegistro);
+    if (!target || !target.prerrequisitos_codigos || target.prerrequisitos_codigos === 'NINGUNO') {
+      return [];
+    }
+    const codes = new Set(
+      target.prerrequisitos_codigos
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    return malla.filter((c) => codes.has(c.codigo_curso));
+  }, [malla, cursoForm.idRegistro]);
+
+  const handleRemovePrereq = async (idCursoReq: number) => {
+    if (!cursoForm.idRegistro || !idCursoReq) return;
+    setSaving(true);
+    try {
+      const { data } = await api.post<ApiResponse>('/academic/estructura/guardar', {
+        entidad: 'ELIMINAR_PREREQUISITO',
+        idRegistro: cursoForm.idRegistro,
+        idCursoReq,
+      });
+      showToast(data.message || 'Prerrequisito eliminado.', 'success');
+      await loadMalla(selectedPlanId);
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo eliminar el prerrequisito.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const cycleNumbersToShow = useMemo(() => {
     const maxFromMalla = malla.reduce((acc, c) => Math.max(acc, c.ciclo), 4);
@@ -625,9 +687,21 @@ export const AcademicoView: React.FC = () => {
                             <span className="text-[11px] px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-mono font-semibold border border-blue-200">
                               Cód: {f.codigo_facultad}
                             </span>
-                            <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
-                              {f.escuelas.length} Escuelas
-                            </span>
+                            {f.activo === 0 && (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-rose-50 text-rose-700 font-bold border border-rose-200">
+                                INACTIVA
+                              </span>
+                            )}
+                            {f.escuelas.length === 0 ? (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-semibold border border-amber-200 inline-flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                Sin escuelas
+                              </span>
+                            ) : (
+                              <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200">
+                                {f.escuelas.length} Escuelas
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-slate-500">Decano: {f.decano}</p>
                         </div>
@@ -641,6 +715,7 @@ export const AcademicoView: React.FC = () => {
                             codigo: f.codigo_facultad,
                             nombre: f.facultad,
                             extraTexto: f.decano === 'Sin asignar' ? '' : f.decano,
+                            activo: f.activo,
                           })
                         }
                         className="px-3 py-1.5 text-slate-700 hover:text-blue-700 bg-white hover:bg-blue-50 rounded-lg border border-slate-200 text-xs font-semibold flex items-center gap-1.5"
@@ -749,8 +824,16 @@ export const AcademicoView: React.FC = () => {
                       <tr key={p.id_plan} className="hover:bg-blue-50/30 transition-colors">
                         <td className="py-3 px-4">
                           <div className="font-bold text-[#0A2540]">{p.nombre_plan}</div>
-                          <div className="font-mono text-[11px] text-slate-500">
-                            {p.codigo_plan}
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <span className="font-mono text-[11px] text-slate-500">
+                              {p.codigo_plan}
+                            </span>
+                            {Number(p.total_cursos ?? 0) === 0 && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+                                <AlertTriangle className="w-3 h-3" />
+                                Sin malla (0 cursos)
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-slate-700">{p.escuela}</td>
@@ -1120,7 +1203,19 @@ export const AcademicoView: React.FC = () => {
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
               />
             </div>
-            {facForm.entidad === 'ESCUELA' && (
+            {facForm.entidad === 'FACULTAD' ? (
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Estado</label>
+                <select
+                  value={facForm.num1}
+                  onChange={(e) => setFacForm({ ...facForm, num1: Number(e.target.value) })}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
+                >
+                  <option value={1}>Activa</option>
+                  <option value={0}>Inactiva</option>
+                </select>
+              </div>
+            ) : (
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Duración (años)</label>
                 <input
@@ -1378,6 +1473,36 @@ export const AcademicoView: React.FC = () => {
               </select>
             </div>
           </div>
+
+          {cursoForm.idRegistro > 0 && currentCoursePrereqs.length > 0 && (
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1.5">
+                Prerrequisitos Actuales (clic en Quitar para desvincular)
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {currentCoursePrereqs.map((pr) => (
+                  <span
+                    key={pr.id_curso}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-semibold"
+                  >
+                    <span>
+                      {pr.codigo_curso} - {pr.curso}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleRemovePrereq(pr.id_curso)}
+                      title="Quitar prerrequisito"
+                      className="text-rose-600 hover:text-rose-800 inline-flex items-center gap-0.5 font-bold"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Quitar
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div>
             <label className="block font-semibold text-slate-700 mb-1">

@@ -50,6 +50,9 @@ interface StudentFormState {
   pesoKg: string;
   tallaM: string;
   alergias: string;
+  antecedentesMedicos: string;
+  contactoEmergenciaNombre: string;
+  contactoEmergenciaTelefono: string;
   aptoMedico: boolean;
   fechaExamen: string;
 }
@@ -128,6 +131,9 @@ export const EstudiantesView: React.FC = () => {
     pesoKg: '65',
     tallaM: '1.70',
     alergias: 'Ninguna',
+    antecedentesMedicos: '',
+    contactoEmergenciaNombre: '',
+    contactoEmergenciaTelefono: '',
     aptoMedico: true,
     fechaExamen: new Date().toISOString().slice(0, 10),
   });
@@ -239,7 +245,7 @@ export const EstudiantesView: React.FC = () => {
   const openCreateStudent = () => {
     const firstEsc = escuelas[0]?.id_escuela || 1;
     const firstPlan =
-      planes.find((p) => p.id_escuela === firstEsc)?.id_plan || planes[0]?.id_plan || 1;
+      planes.find((p) => p.id_escuela === firstEsc)?.id_plan || 0;
     setStudentForm({
       idEstudiante: null,
       nombres: '',
@@ -256,6 +262,9 @@ export const EstudiantesView: React.FC = () => {
       pesoKg: '65',
       tallaM: '1.70',
       alergias: 'Ninguna',
+      antecedentesMedicos: '',
+      contactoEmergenciaNombre: '',
+      contactoEmergenciaTelefono: '',
       aptoMedico: true,
       fechaExamen: new Date().toISOString().slice(0, 10),
     });
@@ -289,6 +298,9 @@ export const EstudiantesView: React.FC = () => {
       pesoKg: fm?.peso_kg !== undefined && fm?.peso_kg !== null ? String(fm.peso_kg) : '',
       tallaM: fm?.talla_m !== undefined && fm?.talla_m !== null ? String(fm.talla_m) : '',
       alergias: fm?.alergias || 'Ninguna',
+      antecedentesMedicos: fm?.antecedentes_medicos || '',
+      contactoEmergenciaNombre: fm?.contacto_emergencia_nombre || '',
+      contactoEmergenciaTelefono: fm?.contacto_emergencia_telefono || '',
       aptoMedico: Boolean(fm ? fm.apto_medico : est.apto_medico),
       fechaExamen:
         fm?.fecha_examen || est.fecha_examen || new Date().toISOString().slice(0, 10),
@@ -304,6 +316,11 @@ export const EstudiantesView: React.FC = () => {
     }
     if (!studentForm.idEstudiante && studentForm.password.trim().length < 6) {
       showToast('Ingrese una contraseña inicial de al menos 6 caracteres.', 'error');
+      return;
+    }
+
+    if (!studentForm.idPlan || planesForStudentForm.length === 0) {
+      showToast('La escuela seleccionada no tiene un plan de estudios registrado.', 'error');
       return;
     }
 
@@ -323,6 +340,9 @@ export const EstudiantesView: React.FC = () => {
         pesoKg: studentForm.pesoKg ? Number(studentForm.pesoKg) : null,
         tallaM: studentForm.tallaM ? Number(studentForm.tallaM) : null,
         alergias: studentForm.alergias.trim() || 'Ninguna',
+        antecedentesMedicos: studentForm.antecedentesMedicos.trim(),
+        contactoEmergenciaNombre: studentForm.contactoEmergenciaNombre.trim(),
+        contactoEmergenciaTelefono: studentForm.contactoEmergenciaTelefono.trim(),
         aptoMedico: studentForm.aptoMedico ? 1 : 0,
         fechaExamen: studentForm.fechaExamen || null,
       };
@@ -1097,7 +1117,7 @@ export const EstudiantesView: React.FC = () => {
                 value={studentForm.idEscuela}
                 onChange={(e) => {
                   const idEsc = Number(e.target.value);
-                  const firstP = planes.find((p) => p.id_escuela === idEsc)?.id_plan || 1;
+                  const firstP = planes.find((p) => p.id_escuela === idEsc)?.id_plan || 0;
                   setStudentForm({ ...studentForm, idEscuela: idEsc, idPlan: firstP });
                 }}
                 className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold"
@@ -1113,17 +1133,27 @@ export const EstudiantesView: React.FC = () => {
               <label className="block font-semibold text-slate-700 mb-1">Plan de Estudios *</label>
               <select
                 value={studentForm.idPlan}
+                disabled={planesForStudentForm.length === 0}
                 onChange={(e) =>
                   setStudentForm({ ...studentForm, idPlan: Number(e.target.value) })
                 }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold disabled:bg-slate-100"
               >
-                {(planesForStudentForm.length ? planesForStudentForm : planes).map((p) => (
-                  <option key={p.id_plan} value={p.id_plan}>
-                    {p.codigo_plan} ({p.estado})
-                  </option>
-                ))}
+                {planesForStudentForm.length === 0 ? (
+                  <option value={0}>Sin planes registrados</option>
+                ) : (
+                  planesForStudentForm.map((p) => (
+                    <option key={p.id_plan} value={p.id_plan}>
+                      {p.codigo_plan} ({p.estado})
+                    </option>
+                  ))
+                )}
               </select>
+              {planesForStudentForm.length === 0 && (
+                <p className="mt-1 text-[11px] font-semibold text-amber-700">
+                  Esta escuela aún no tiene planes registrados. Cree un plan primero en Módulo Académico.
+                </p>
+              )}
             </div>
           </div>
 
@@ -1145,16 +1175,22 @@ export const EstudiantesView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">Año Ingreso</label>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Año Ingreso{' '}
+                {studentForm.idEstudiante && (
+                  <span className="text-[10px] font-normal text-slate-400">(solo lectura)</span>
+                )}
+              </label>
               <input
                 type="number"
                 min={2015}
                 max={2030}
+                disabled={Boolean(studentForm.idEstudiante)}
                 value={studentForm.anioIngreso}
                 onChange={(e) =>
                   setStudentForm({ ...studentForm, anioIngreso: Number(e.target.value) })
                 }
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm disabled:bg-slate-100 disabled:text-slate-500"
               />
             </div>
             <div>
@@ -1250,6 +1286,55 @@ export const EstudiantesView: React.FC = () => {
                 className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
               />
             </div>
+            <div>
+              <label className="block font-semibold text-slate-600 mb-1">Antecedentes Médicos</label>
+              <input
+                type="text"
+                value={studentForm.antecedentesMedicos}
+                onChange={(e) =>
+                  setStudentForm({ ...studentForm, antecedentesMedicos: e.target.value })
+                }
+                placeholder="Ej. Asma leve, cirugía previa o Ninguno"
+                className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">
+                  Contacto de Emergencia
+                </label>
+                <input
+                  type="text"
+                  value={studentForm.contactoEmergenciaNombre}
+                  onChange={(e) =>
+                    setStudentForm({
+                      ...studentForm,
+                      contactoEmergenciaNombre: e.target.value,
+                    })
+                  }
+                  placeholder="Nombre completo del apoderado"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">
+                  Teléfono de Emergencia
+                </label>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={studentForm.contactoEmergenciaTelefono}
+                  onChange={(e) =>
+                    setStudentForm({
+                      ...studentForm,
+                      contactoEmergenciaTelefono: e.target.value,
+                    })
+                  }
+                  placeholder="Ej. 952123456"
+                  className="w-full px-3 py-1.5 border border-slate-300 rounded-lg bg-white font-mono"
+                />
+              </div>
+            </div>
           </div>
 
           <div className="pt-3 border-t border-slate-200 flex justify-end gap-2.5">
@@ -1262,8 +1347,8 @@ export const EstudiantesView: React.FC = () => {
             </button>
             <button
               type="submit"
-              disabled={saving}
-              className="px-5 py-2 bg-[#0A2540] hover:bg-[#123963] disabled:opacity-70 text-white font-bold rounded-lg flex items-center gap-2"
+              disabled={saving || planesForStudentForm.length === 0}
+              className="px-5 py-2 bg-[#0A2540] hover:bg-[#123963] disabled:opacity-50 text-white font-bold rounded-lg flex items-center gap-2"
             >
               {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <BadgeCheck className="w-4 h-4 text-[#D4AF37]" />

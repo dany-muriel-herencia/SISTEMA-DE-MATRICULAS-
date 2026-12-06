@@ -37,13 +37,23 @@ final class RectificationController
 
     public function solicitar(): void
     {
-        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
             return;
         }
 
         $body = Router::getJsonBody();
+        $idMatricula = RequestValidator::positiveInt($body, 'idMatricula');
+        if (
+            strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE'
+            && !$this->useCase()->matriculaPerteneceAEstudiante($idMatricula, (int)($auth['idEstudiante'] ?? 0))
+        ) {
+            ApiResponse::error('Solo puede solicitar rectificaciones sobre su propia matrícula.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
         $spRes = $this->useCase()->solicitar(
-            RequestValidator::positiveInt($body, 'idMatricula'),
+            $idMatricula,
             RequestValidator::nonEmptyString($body, 'tipoMovimiento'),
             RequestValidator::optionalInt($body, 'idSeccionOrigen'),
             RequestValidator::optionalInt($body, 'idSeccionDestino')

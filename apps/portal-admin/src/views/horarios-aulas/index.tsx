@@ -15,6 +15,7 @@ import {
   Download,
   Loader2,
   Zap,
+  FilterX,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -53,6 +54,7 @@ const SLOTS = [
   { label: '14:00 - 16:00', ini: '14:00', fin: '16:00' },
   { label: '16:00 - 18:00', ini: '16:00', fin: '18:00' },
   { label: '18:00 - 20:00', ini: '18:00', fin: '20:00' },
+  { label: '20:00 - 22:00', ini: '20:00', fin: '22:00' },
 ];
 
 function timeToMinutes(hhmm: string): number {
@@ -85,19 +87,26 @@ export const HorariosAulasView: React.FC = () => {
   const [aulas, setAulas] = useState<AulaRow[]>([]);
   const [docentes, setDocentes] = useState<DocenteRow[]>([]);
   const [facultades, setFacultades] = useState<{ id_facultad: number; codigo_facultad: string; nombre: string }[]>([]);
+  const [escuelas, setEscuelas] = useState<{ id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }[]>([]);
+  const [planes, setPlanes] = useState<PlanEstudioRow[]>([]);
   const [cursosMalla, setCursosMalla] = useState<MallaCursoRow[]>([]);
 
   // Filtros Tab 1
+  const [filterFacultad, setFilterFacultad] = useState<string>('ALL');
+  const [filterEscuela, setFilterEscuela] = useState<string>('ALL');
+  const [filterPlan, setFilterPlan] = useState<string>('ALL');
   const [filterCiclo, setFilterCiclo] = useState<string>('ALL');
   const [filterSeccionCod, setFilterSeccionCod] = useState<string>('ALL');
   const [conflictSummary, setConflictSummary] = useState<string[]>([]);
 
   // Filtros Tab 2 (Ocupación Aula)
+  const [filterAulaFacultadTab2, setFilterAulaFacultadTab2] = useState<string>('ALL');
   const [filterAulaTipo, setFilterAulaTipo] = useState<string>('ALL');
   const [selectedAulaId, setSelectedAulaId] = useState<number>(0);
 
   // Filtros Tab 3 (Catálogo Aulas)
   const [aulaQuery, setAulaQuery] = useState('');
+  const [aulaFacultadFilter, setAulaFacultadFilter] = useState('ALL');
   const [aulaEstadoFilter, setAulaEstadoFilter] = useState('ALL');
 
   // Modal Aula
@@ -115,6 +124,8 @@ export const HorariosAulasView: React.FC = () => {
 
   // Modal Sección
   const [secModalOpen, setSecModalOpen] = useState(false);
+  const [secModalPlanId, setSecModalPlanId] = useState<number>(0);
+  const [loadingMalla, setLoadingMalla] = useState(false);
   const [secForm, setSecForm] = useState({
     idSeccion: 0,
     idCurso: 1,
@@ -161,26 +172,40 @@ export const HorariosAulasView: React.FC = () => {
       if (rDoc.data?.ok && rDoc.data.data) setDocentes(rDoc.data.data);
 
       if (rFac.data?.ok && rFac.data.data) {
-        const seen = new Map<number, { id_facultad: number; codigo_facultad: string; nombre: string }>();
+        const seenFac = new Map<number, { id_facultad: number; codigo_facultad: string; nombre: string }>();
+        const seenEsc = new Map<number, { id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }>();
         for (const row of rFac.data.data) {
-          if (!seen.has(row.id_facultad)) {
-            seen.set(row.id_facultad, {
+          if (!seenFac.has(row.id_facultad)) {
+            seenFac.set(row.id_facultad, {
               id_facultad: row.id_facultad,
               codigo_facultad: row.codigo_facultad,
               nombre: row.facultad,
             });
           }
+          if (row.id_escuela && row.escuela && !seenEsc.has(row.id_escuela)) {
+            seenEsc.set(row.id_escuela, {
+              id_escuela: row.id_escuela,
+              id_facultad: row.id_facultad,
+              codigo_escuela: row.codigo_escuela || '',
+              nombre: row.escuela,
+            });
+          }
         }
-        setFacultades(Array.from(seen.values()));
+        setFacultades(Array.from(seenFac.values()));
+        setEscuelas(Array.from(seenEsc.values()));
       }
 
-      if (rPlanes.data?.ok && rPlanes.data.data && rPlanes.data.data.length > 0) {
-        const firstPlan = rPlanes.data.data[0];
-        const rMalla = await api.get<ApiResponse<MallaCursoRow[]>>(
-          `/academic/planes/${firstPlan.id_plan}/malla`
-        );
-        if (rMalla.data?.ok && rMalla.data.data) {
-          setCursosMalla(rMalla.data.data);
+      if (rPlanes.data?.ok && rPlanes.data.data) {
+        setPlanes(rPlanes.data.data);
+        if (rPlanes.data.data.length > 0) {
+          const targetPlanId = secModalPlanId || rPlanes.data.data[0].id_plan;
+          if (!secModalPlanId) setSecModalPlanId(targetPlanId);
+          const rMalla = await api.get<ApiResponse<MallaCursoRow[]>>(
+            `/academic/planes/${targetPlanId}/malla`
+          );
+          if (rMalla.data?.ok && rMalla.data.data) {
+            setCursosMalla(rMalla.data.data);
+          }
         }
       }
     } catch (err) {
@@ -222,26 +247,114 @@ export const HorariosAulasView: React.FC = () => {
     }
   };
 
+  const availableEscuelas = useMemo(() => {
+    if (filterFacultad === 'ALL') return escuelas;
+    return escuelas.filter((e) => String(e.id_facultad) === filterFacultad);
+  }, [escuelas, filterFacultad]);
+
+  const availablePlanes = useMemo(() => {
+    if (filterEscuela !== 'ALL') {
+      return planes.filter((p) => String(p.id_escuela) === filterEscuela);
+    }
+    if (filterFacultad !== 'ALL') {
+      const escIds = new Set(availableEscuelas.map((e) => e.id_escuela));
+      return planes.filter((p) => escIds.has(p.id_escuela));
+    }
+    return planes;
+  }, [planes, filterEscuela, filterFacultad, availableEscuelas]);
+
+  const matchesAcademicScope = useCallback(
+    (item: {
+      id_facultad?: number | null;
+      id_escuela?: number | null;
+      id_plan?: number | null;
+    }) => {
+      if (filterFacultad !== 'ALL' && String(item.id_facultad ?? '') !== filterFacultad) {
+        return false;
+      }
+      if (filterEscuela !== 'ALL' && String(item.id_escuela ?? '') !== filterEscuela) {
+        return false;
+      }
+      if (filterPlan !== 'ALL' && String(item.id_plan ?? '') !== filterPlan) {
+        return false;
+      }
+      return true;
+    },
+    [filterFacultad, filterEscuela, filterPlan]
+  );
+
+  const handleFacultadChange = (val: string) => {
+    setFilterFacultad(val);
+    setFilterEscuela('ALL');
+    setFilterPlan('ALL');
+    setFilterCiclo('ALL');
+    setFilterSeccionCod('ALL');
+  };
+
+  const handleEscuelaChange = (val: string) => {
+    setFilterEscuela(val);
+    setFilterPlan('ALL');
+    setFilterCiclo('ALL');
+    setFilterSeccionCod('ALL');
+  };
+
+  const handlePlanChange = (val: string) => {
+    setFilterPlan(val);
+    setFilterCiclo('ALL');
+    setFilterSeccionCod('ALL');
+  };
+
+  const resetTab1Filters = () => {
+    setFilterFacultad('ALL');
+    setFilterEscuela('ALL');
+    setFilterPlan('ALL');
+    setFilterCiclo('ALL');
+    setFilterSeccionCod('ALL');
+  };
+
+  const hasActiveTab1Filters =
+    filterFacultad !== 'ALL' ||
+    filterEscuela !== 'ALL' ||
+    filterPlan !== 'ALL' ||
+    filterCiclo !== 'ALL' ||
+    filterSeccionCod !== 'ALL';
+
   const filteredBloques = useMemo(() => {
     return bloques.filter((b) => {
+      if (!matchesAcademicScope(b)) return false;
       if (filterCiclo !== 'ALL' && String(b.ciclo) !== filterCiclo) return false;
       if (filterSeccionCod !== 'ALL' && b.codigo_seccion !== filterSeccionCod) return false;
       return true;
     });
-  }, [bloques, filterCiclo, filterSeccionCod]);
+  }, [bloques, matchesAcademicScope, filterCiclo, filterSeccionCod]);
+
+  const filteredSecciones = useMemo(() => {
+    return secciones.filter((s) => {
+      if (!matchesAcademicScope(s)) return false;
+      if (filterCiclo !== 'ALL' && String(s.ciclo ?? '') !== filterCiclo) return false;
+      if (filterSeccionCod !== 'ALL' && s.codigo_seccion !== filterSeccionCod) return false;
+      return true;
+    });
+  }, [secciones, matchesAcademicScope, filterCiclo, filterSeccionCod]);
 
   const filteredAulasTab2 = useMemo(() => {
-    if (filterAulaTipo === 'ALL') return aulas;
-    return aulas.filter((a) => a.tipo === filterAulaTipo);
-  }, [aulas, filterAulaTipo]);
+    return aulas.filter((a) => {
+      if (filterAulaFacultadTab2 !== 'ALL' && String(a.id_facultad) !== filterAulaFacultadTab2) {
+        return false;
+      }
+      if (filterAulaTipo !== 'ALL' && a.tipo !== filterAulaTipo) {
+        return false;
+      }
+      return true;
+    });
+  }, [aulas, filterAulaFacultadTab2, filterAulaTipo]);
 
   const activeAula = useMemo(
     () =>
       filteredAulasTab2.find((a) => a.id_aula === selectedAulaId) ||
       filteredAulasTab2[0] ||
-      aulas[0] ||
       null,
-    [filteredAulasTab2, selectedAulaId, aulas]
+    [filteredAulasTab2, selectedAulaId]
   );
 
   const bloquesDeAula = useMemo(() => {
@@ -260,6 +373,9 @@ export const HorariosAulasView: React.FC = () => {
   const filteredAulasCatalogo = useMemo(() => {
     const q = aulaQuery.trim().toLowerCase();
     return aulas.filter((a) => {
+      if (aulaFacultadFilter !== 'ALL' && String(a.id_facultad) !== aulaFacultadFilter) {
+        return false;
+      }
       if (aulaEstadoFilter !== 'ALL' && a.estado !== aulaEstadoFilter) return false;
       if (!q) return true;
       return (
@@ -268,7 +384,7 @@ export const HorariosAulasView: React.FC = () => {
         (a.equipamiento || '').toLowerCase().includes(q)
       );
     });
-  }, [aulas, aulaQuery, aulaEstadoFilter]);
+  }, [aulas, aulaQuery, aulaFacultadFilter, aulaEstadoFilter]);
 
   // Modales
   const openAulaModal = (a?: AulaRow) => {
@@ -311,8 +427,36 @@ export const HorariosAulasView: React.FC = () => {
     }
   };
 
+  const loadMallaForPlan = async (planId: number, fallbackCursoId?: number) => {
+    setSecModalPlanId(planId);
+    setLoadingMalla(true);
+    try {
+      const rMalla = await api.get<ApiResponse<MallaCursoRow[]>>(
+        `/academic/planes/${planId}/malla`
+      );
+      if (rMalla.data?.ok && rMalla.data.data) {
+        setCursosMalla(rMalla.data.data);
+        setSecForm((prev) => ({
+          ...prev,
+          idCurso: fallbackCursoId ?? rMalla.data.data?.[0]?.id_curso ?? prev.idCurso,
+        }));
+      }
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo cargar la malla del plan seleccionado.'), 'error');
+    } finally {
+      setLoadingMalla(false);
+    }
+  };
+
   const openSeccionModal = (sec?: SeccionVacanteRow) => {
     const defAula = aulas.find((a) => a.estado === 'DISPONIBLE')?.id_aula || 1;
+    const preferredPlan =
+      sec?.id_plan ||
+      (filterPlan !== 'ALL' ? Number(filterPlan) : 0) ||
+      secModalPlanId ||
+      planes[0]?.id_plan ||
+      0;
+
     setSecForm({
       idSeccion: sec?.id_seccion || 0,
       idCurso: sec?.id_curso || cursosMalla[0]?.id_curso || 1,
@@ -323,6 +467,9 @@ export const HorariosAulasView: React.FC = () => {
       vacantesTotal: sec?.vacantes_total || 30,
       vacantesExtra: sec?.vacantes_extra || 0,
     });
+    if (preferredPlan > 0 && preferredPlan !== secModalPlanId) {
+      void loadMallaForPlan(preferredPlan, sec?.id_curso);
+    }
     setSecModalOpen(true);
   };
 
@@ -420,21 +567,31 @@ export const HorariosAulasView: React.FC = () => {
     }
     setSaving(true);
     try {
-      // Si se está editando un bloque existente, primero eliminamos el anterior y luego agregamos el nuevo
-      if (bloqueForm.editingIdHorario > 0) {
-        await api.post<ApiResponse>('/schedules/secciones/guardar', {
-          accion: 'ELIMINAR_HORARIO',
-          idHorario: bloqueForm.editingIdHorario,
-        });
-      }
-      const { data } = await api.post<ApiResponse>('/schedules/secciones/guardar', {
-        accion: 'AGREGAR_HORARIO',
-        idSeccion: bloqueForm.idSeccion,
-        diaSemana: bloqueForm.diaSemana,
-        horaInicio: `${bloqueForm.horaInicio}:00`,
-        horaFin: `${bloqueForm.horaFin}:00`,
-      });
-      showToast(data.message || 'Bloque horario programado.', 'success');
+      const payload =
+        bloqueForm.editingIdHorario > 0
+          ? {
+              accion: 'EDITAR_HORARIO',
+              idHorario: bloqueForm.editingIdHorario,
+              idSeccion: bloqueForm.idSeccion,
+              diaSemana: bloqueForm.diaSemana,
+              horaInicio: `${bloqueForm.horaInicio}:00`,
+              horaFin: `${bloqueForm.horaFin}:00`,
+            }
+          : {
+              accion: 'AGREGAR_HORARIO',
+              idSeccion: bloqueForm.idSeccion,
+              diaSemana: bloqueForm.diaSemana,
+              horaInicio: `${bloqueForm.horaInicio}:00`,
+              horaFin: `${bloqueForm.horaFin}:00`,
+            };
+      const { data } = await api.post<ApiResponse>('/schedules/secciones/guardar', payload);
+      showToast(
+        data.message ||
+          (bloqueForm.editingIdHorario > 0
+            ? 'Bloque horario actualizado.'
+            : 'Bloque horario programado.'),
+        'success'
+      );
       setBloqueModalOpen(false);
       await loadAll();
     } catch (err) {
@@ -464,8 +621,11 @@ export const HorariosAulasView: React.FC = () => {
   const handleExportHorarios = () => {
     downloadCsv(
       `distribucion_horaria_periodo_${idPeriodo}.csv`,
-      ['Día', 'Inicio', 'Fin', 'Curso', 'Código', 'Sección', 'Aula', 'Docente', 'Ocupados/Cap'],
-      bloques.map((b) => [
+      ['Facultad', 'Escuela', 'Plan', 'Día', 'Inicio', 'Fin', 'Curso', 'Código', 'Sección', 'Aula', 'Docente', 'Ocupados/Cap'],
+      filteredBloques.map((b) => [
+        b.codigo_facultad || '',
+        b.codigo_escuela || '',
+        b.codigo_plan || '',
         b.dia_semana,
         b.hora_inicio,
         b.hora_fin,
@@ -481,14 +641,24 @@ export const HorariosAulasView: React.FC = () => {
   };
 
   const availableCycles = useMemo(() => {
-    const s = new Set<number>(bloques.map((b) => b.ciclo).filter(Boolean));
+    const s = new Set<number>(
+      bloques.filter((b) => matchesAcademicScope(b)).map((b) => b.ciclo).filter(Boolean)
+    );
     return Array.from(s).sort((a, b) => a - b);
-  }, [bloques]);
+  }, [bloques, matchesAcademicScope]);
 
   const availableSecCodes = useMemo(() => {
-    const s = new Set<string>(secciones.map((sec) => sec.codigo_seccion));
+    const s = new Set<string>(
+      secciones
+        .filter(
+          (sec) =>
+            matchesAcademicScope(sec) &&
+            (filterCiclo === 'ALL' || String(sec.ciclo ?? '') === filterCiclo)
+        )
+        .map((sec) => sec.codigo_seccion)
+    );
     return Array.from(s).sort();
-  }, [secciones]);
+  }, [secciones, matchesAcademicScope, filterCiclo]);
 
   return (
     <div className="space-y-6">
@@ -595,13 +765,61 @@ export const HorariosAulasView: React.FC = () => {
 
               {/* Barra de Filtros y Acciones */}
               <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Facultad:</span>
+                    <select
+                      value={filterFacultad}
+                      onChange={(e) => handleFacultadChange(e.target.value)}
+                      className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold max-w-[180px]"
+                    >
+                      <option value="ALL">Todas las Facultades</option>
+                      {facultades.map((f) => (
+                        <option key={f.id_facultad} value={String(f.id_facultad)}>
+                          {f.codigo_facultad} — {f.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Escuela:</span>
+                    <select
+                      value={filterEscuela}
+                      onChange={(e) => handleEscuelaChange(e.target.value)}
+                      className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold max-w-[200px]"
+                    >
+                      <option value="ALL">Todas las Escuelas</option>
+                      {availableEscuelas.map((esc) => (
+                        <option key={esc.id_escuela} value={String(esc.id_escuela)}>
+                          {esc.codigo_escuela} — {esc.nombre}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-600">Plan:</span>
+                    <select
+                      value={filterPlan}
+                      onChange={(e) => handlePlanChange(e.target.value)}
+                      className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold max-w-[160px]"
+                    >
+                      <option value="ALL">Todos los Planes</option>
+                      {availablePlanes.map((p) => (
+                        <option key={p.id_plan} value={String(p.id_plan)}>
+                          {p.codigo_plan}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="flex items-center gap-1.5">
                     <span className="font-bold text-slate-600">Ciclo:</span>
                     <select
                       value={filterCiclo}
                       onChange={(e) => setFilterCiclo(e.target.value)}
-                      className="py-1.5 px-3 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                      className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                     >
                       <option value="ALL">Todos los Ciclos</option>
                       {availableCycles.map((c) => (
@@ -617,7 +835,7 @@ export const HorariosAulasView: React.FC = () => {
                     <select
                       value={filterSeccionCod}
                       onChange={(e) => setFilterSeccionCod(e.target.value)}
-                      className="py-1.5 px-3 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
+                      className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                     >
                       <option value="ALL">Todas</option>
                       {availableSecCodes.map((cod) => (
@@ -627,6 +845,17 @@ export const HorariosAulasView: React.FC = () => {
                       ))}
                     </select>
                   </div>
+
+                  {hasActiveTab1Filters && (
+                    <button
+                      type="button"
+                      onClick={resetTab1Filters}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold"
+                    >
+                      <FilterX className="w-3.5 h-3.5" />
+                      Limpiar
+                    </button>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -767,7 +996,8 @@ export const HorariosAulasView: React.FC = () => {
               <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                 <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                   <h3 className="text-xs font-bold text-[#0A2540] uppercase tracking-wider">
-                    Secciones Programadas del Periodo ({secciones.length})
+                    Secciones Programadas del Periodo ({filteredSecciones.length}
+                    {filteredSecciones.length !== secciones.length ? ` de ${secciones.length}` : ''})
                   </h3>
                 </div>
                 <div className="overflow-x-auto">
@@ -783,49 +1013,66 @@ export const HorariosAulasView: React.FC = () => {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {secciones.map((s) => (
-                        <tr key={s.id_seccion} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-4">
-                            <span className="font-bold text-slate-900">
-                              {s.codigo_curso} - {s.curso}
-                            </span>
-                            <span className="block text-[11px] text-blue-700 font-semibold">
-                              Sección {s.codigo_seccion} • Turno {s.turno}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4 text-slate-700">{s.docente}</td>
-                          <td className="py-2.5 px-4">
-                            <span className="font-mono font-bold text-slate-800">
-                              {s.codigo_aula}
-                            </span>
-                            <span className="block text-[10px] text-slate-500">
-                              Aforo: {s.aforo_maximo}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-4 text-[11px] font-mono text-slate-600">
-                            {s.horario_semanal}
-                          </td>
-                          <td className="py-2.5 px-4 text-center font-mono font-bold">
-                            {s.vacantes_ocupadas} / {s.capacidad_total}
-                          </td>
-                          <td className="py-2.5 px-4 text-right space-x-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openBloqueModal({ idSeccion: s.id_seccion })}
-                              className="px-2 py-1 text-[11px] font-semibold bg-blue-50 text-blue-700 rounded border border-blue-200 hover:bg-blue-100"
-                            >
-                              + Bloque
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openSeccionModal(s)}
-                              className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded border border-slate-200 hover:bg-slate-200"
-                            >
-                              Editar
-                            </button>
+                      {filteredSecciones.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-400">
+                            No hay secciones que coincidan con los filtros seleccionados.
                           </td>
                         </tr>
-                      ))}
+                      ) : (
+                        filteredSecciones.map((s) => (
+                          <tr key={s.id_seccion} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-4">
+                              <span className="font-bold text-slate-900">
+                                {s.codigo_curso} - {s.curso}
+                              </span>
+                              <span className="block text-[11px] text-blue-700 font-semibold">
+                                Sección {s.codigo_seccion} • Turno {s.turno}
+                                {s.ciclo ? ` • Ciclo ${s.ciclo}` : ''}
+                                {s.codigo_escuela ? ` • ${s.codigo_escuela}` : ''}
+                                {s.codigo_plan ? ` (${s.codigo_plan})` : ''}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 text-slate-700">{s.docente}</td>
+                            <td className="py-2.5 px-4">
+                              <span className="font-mono font-bold text-slate-800">
+                                {s.codigo_aula}
+                              </span>
+                              <span className="block text-[10px] text-slate-500">
+                                Aforo: {s.aforo_maximo}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-4 text-[11px] font-mono text-slate-600">
+                              {!s.horario_semanal || s.horario_semanal === 'Sin horario' ? (
+                                <Badge color="amber" dot>
+                                  Sin horario asignado
+                                </Badge>
+                              ) : (
+                                s.horario_semanal
+                              )}
+                            </td>
+                            <td className="py-2.5 px-4 text-center font-mono font-bold">
+                              {s.vacantes_ocupadas} / {s.capacidad_total}
+                            </td>
+                            <td className="py-2.5 px-4 text-right space-x-1.5">
+                              <button
+                                type="button"
+                                onClick={() => openBloqueModal({ idSeccion: s.id_seccion })}
+                                className="px-2 py-1 text-[11px] font-semibold bg-blue-50 text-blue-700 rounded border border-blue-200 hover:bg-blue-100"
+                              >
+                                + Bloque
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openSeccionModal(s)}
+                                className="px-2 py-1 text-[11px] font-semibold bg-slate-100 text-slate-700 rounded border border-slate-200 hover:bg-slate-200"
+                              >
+                                Editar
+                              </button>
+                            </td>
+                          </tr>
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>
@@ -837,6 +1084,24 @@ export const HorariosAulasView: React.FC = () => {
           {activeTab === 'ocupacion' && (
             <div className="space-y-4">
               <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-end gap-4">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                    Filtrar por Facultad
+                  </label>
+                  <select
+                    value={filterAulaFacultadTab2}
+                    onChange={(e) => setFilterAulaFacultadTab2(e.target.value)}
+                    className="text-xs font-semibold py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <option value="ALL">Todas las Facultades</option>
+                    {facultades.map((f) => (
+                      <option key={f.id_facultad} value={String(f.id_facultad)}>
+                        {f.codigo_facultad} — {f.nombre}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
                     Filtrar por Tipo
@@ -871,7 +1136,11 @@ export const HorariosAulasView: React.FC = () => {
                 </div>
               </div>
 
-              {activeAula && (
+              {!activeAula ? (
+                <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
+                  No hay ambientes registrados que coincidan con la facultad y tipo seleccionados.
+                </div>
+              ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     <KpiCard
@@ -1009,6 +1278,18 @@ export const HorariosAulasView: React.FC = () => {
                       className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-lg text-xs"
                     />
                   </div>
+                  <select
+                    value={aulaFacultadFilter}
+                    onChange={(e) => setAulaFacultadFilter(e.target.value)}
+                    className="py-2 px-3 border border-slate-300 rounded-lg text-xs font-semibold bg-white"
+                  >
+                    <option value="ALL">Todas las Facultades</option>
+                    {facultades.map((f) => (
+                      <option key={f.id_facultad} value={String(f.id_facultad)}>
+                        {f.codigo_facultad} — {f.nombre}
+                      </option>
+                    ))}
+                  </select>
                   <select
                     value={aulaEstadoFilter}
                     onChange={(e) => setAulaEstadoFilter(e.target.value)}
@@ -1229,9 +1510,27 @@ export const HorariosAulasView: React.FC = () => {
       >
         <form onSubmit={handleSaveSeccion} className="space-y-4 text-xs">
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">Asignatura *</label>
+            <label className="block font-semibold text-slate-700 mb-1">Plan de Estudios *</label>
             <select
-              disabled={secForm.idSeccion > 0}
+              disabled={secForm.idSeccion > 0 || loadingMalla}
+              value={secModalPlanId}
+              onChange={(e) => void loadMallaForPlan(Number(e.target.value))}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold disabled:bg-slate-100"
+            >
+              {planes.map((p) => (
+                <option key={p.id_plan} value={p.id_plan}>
+                  {p.codigo_plan} — {p.escuela}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Asignatura * {loadingMalla && <span className="text-blue-600">(Cargando...)</span>}
+            </label>
+            <select
+              disabled={secForm.idSeccion > 0 || loadingMalla}
               value={secForm.idCurso}
               onChange={(e) => setSecForm({ ...secForm, idCurso: Number(e.target.value) })}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold disabled:bg-slate-100"

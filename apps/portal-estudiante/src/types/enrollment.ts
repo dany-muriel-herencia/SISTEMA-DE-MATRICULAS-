@@ -2,10 +2,18 @@ export interface OfertaCabecera {
   id_estudiante: number;
   codigo_universitario: string;
   estudiante: string;
+  id_facultad?: number;
+  facultad?: string;
+  escuela?: string;
   id_plan: number;
+  codigo_plan?: string;
+  nombre_plan?: string;
   ciclo_actual: number;
   estado_academico: string;
   promedio_semestre_anterior?: number | string | null;
+  codigo_periodo?: string;
+  anio?: number;
+  semestre?: number;
   creditos_permitidos: number;
   id_matricula?: number | null;
   nro_constancia?: string | null;
@@ -37,6 +45,8 @@ export interface OfertaCursoRow {
   vacantes_libres: number;
   cumple_prerrequisitos: number;
   ya_inscrito: number;
+  ya_aprobado?: number;
+  veces_desaprobado?: number;
 }
 
 export interface OfertaEstudianteResponse {

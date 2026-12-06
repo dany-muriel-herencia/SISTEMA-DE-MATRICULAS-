@@ -342,8 +342,8 @@ export const TesoreriaView: React.FC = () => {
       return;
     }
     const montoNum = Number(conceptoForm.monto);
-    if (isNaN(montoNum) || montoNum < 0) {
-      showToast('Ingrese un monto válido.', 'warning');
+    if (isNaN(montoNum) || montoNum <= 0) {
+      showToast('Ingrese un monto válido mayor a 0.', 'warning');
       return;
     }
     setSavingConcepto(true);
@@ -1175,7 +1175,7 @@ export const TesoreriaView: React.FC = () => {
               <input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 required
                 value={conceptoForm.monto}
                 onChange={(e) => setConceptoForm((p) => ({ ...p, monto: e.target.value }))}

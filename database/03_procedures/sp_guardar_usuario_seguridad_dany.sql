@@ -30,6 +30,7 @@ CREATE PROCEDURE sp_guardar_usuario_seguridad(
 proc_usr: BEGIN
     DECLARE v_id_existente INT UNSIGNED DEFAULT NULL;
     DECLARE v_rol_activo   TINYINT(1) DEFAULT NULL;
+    DECLARE v_id_rol_est   TINYINT UNSIGNED DEFAULT 3;
     DECLARE v_rol_ant      TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_estado_ant   VARCHAR(15) DEFAULT NULL;
     DECLARE v_rol_nuevo    TINYINT UNSIGNED DEFAULT NULL;
@@ -52,6 +53,9 @@ proc_usr: BEGIN
     SET p_id_resultado = NULL;
     SET v_estado_dest  = COALESCE(NULLIF(TRIM(p_estado), ''), 'ACTIVO');
 
+    SELECT COALESCE(MIN(id_rol), 3) INTO v_id_rol_est
+    FROM roles WHERE nombre_rol = 'ESTUDIANTE';
+
     IF v_estado_dest NOT IN ('ACTIVO', 'INACTIVO', 'BLOQUEADO') THEN
         SET p_codigo_resp = 'ESTADO_INVALIDO';
         SET p_mensaje     = 'El estado debe ser ACTIVO, INACTIVO o BLOQUEADO.';
@@ -70,7 +74,14 @@ proc_usr: BEGIN
     START TRANSACTION;
 
     IF COALESCE(p_id_usuario, 0) = 0 THEN
-      
+
+        IF p_id_rol = v_id_rol_est THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'ROL_ESTUDIANTE_BLOQUEADO';
+            SET p_mensaje     = 'Los estudiantes deben registrarse desde el Módulo de Estudiantes para crear su expediente y ficha médica.';
+            LEAVE proc_usr;
+        END IF;
+
         IF CHAR_LENGTH(TRIM(COALESCE(p_codigo, ''))) = 0
            OR CHAR_LENGTH(TRIM(COALESCE(p_email, ''))) = 0
            OR CHAR_LENGTH(TRIM(COALESCE(p_password_hash, ''))) = 0
@@ -147,8 +158,35 @@ proc_usr: BEGIN
             LEAVE proc_usr;
         END IF;
 
+        IF NULLIF(TRIM(p_dni), '') IS NOT NULL THEN
+            IF CHAR_LENGTH(TRIM(p_dni)) <> 8 THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DNI_INVALIDO';
+                SET p_mensaje     = 'El DNI debe contener exactamente 8 dígitos.';
+                LEAVE proc_usr;
+            END IF;
+
+            IF EXISTS (
+                SELECT 1 FROM usuarios WHERE dni = TRIM(p_dni) AND id_usuario <> p_id_usuario
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DNI_DUPLICADO';
+                SET p_mensaje     = 'El DNI ya pertenece a otra cuenta.';
+                LEAVE proc_usr;
+            END IF;
+        END IF;
+
         SET v_rol_nuevo    = COALESCE(p_id_rol, v_rol_ant);
         SET v_estado_nuevo = COALESCE(NULLIF(TRIM(p_estado), ''), v_estado_ant);
+
+        IF v_rol_nuevo = v_id_rol_est AND NOT EXISTS (
+            SELECT 1 FROM estudiantes WHERE id_usuario = p_id_usuario
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'ROL_ESTUDIANTE_BLOQUEADO';
+            SET p_mensaje     = 'No puede asignar el rol ESTUDIANTE desde Seguridad porque no tiene expediente académico. Regístrelo en el Módulo de Estudiantes.';
+            LEAVE proc_usr;
+        END IF;
 
         -- Pasa p_id_admin al trigger trg_usuarios_auditoria_upd para registrar el actor en auditoria
         SET @app_id_admin = p_id_admin;
@@ -158,6 +196,7 @@ proc_usr: BEGIN
             email_institucional = COALESCE(NULLIF(TRIM(p_email), ''), email_institucional),
             nombres             = COALESCE(NULLIF(TRIM(p_nombres), ''), nombres),
             apellidos           = COALESCE(NULLIF(TRIM(p_apellidos), ''), apellidos),
+            dni                 = COALESCE(NULLIF(TRIM(p_dni), ''), dni),
             id_rol              = v_rol_nuevo,
             password_hash       = COALESCE(NULLIF(TRIM(p_password_hash), ''), password_hash),
             estado              = v_estado_nuevo,
