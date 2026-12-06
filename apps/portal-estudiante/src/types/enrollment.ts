@@ -9,11 +9,17 @@ export interface OfertaCabecera {
   codigo_plan?: string;
   nombre_plan?: string;
   ciclo_actual: number;
+  ciclo_objetivo?: number;
+  ciclo_max_adelanto?: number;
   estado_academico: string;
   promedio_semestre_anterior?: number | string | null;
+  promedio_ponderado?: number | string | null;
+  creditos_aprobados?: number;
   codigo_periodo?: string;
   anio?: number;
   semestre?: number;
+  creditos_base_ciclo?: number;
+  creditos_bono_merito?: number;
   creditos_permitidos: number;
   id_matricula?: number | null;
   nro_constancia?: string | null;

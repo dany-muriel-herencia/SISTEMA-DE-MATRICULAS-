@@ -48,6 +48,7 @@ return static function (Router $router): void {
     $router->post('/api/v1/students/guardar', [StudentController::class, 'guardar']);
     $router->put('/api/v1/students/{idEstudiante}', [StudentController::class, 'guardar']);
     $router->post('/api/v1/students/{idEstudiante}/resolucion', [StudentController::class, 'aplicarResolucion']);
+    $router->post('/api/v1/students/{idEstudiante}/historial', [StudentController::class, 'registrarHistorialCurso']);
     $router->get('/api/v1/students/{idEstudiante}/kardex', [StudentController::class, 'obtenerKardex']);
     $router->get('/api/v1/students/{idEstudiante}/ficha-medica', [StudentController::class, 'obtenerFichaMedica']);
 

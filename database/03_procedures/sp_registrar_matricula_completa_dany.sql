@@ -29,6 +29,12 @@ proc_mat: BEGIN
     DECLARE v_rd               VARCHAR(80);
     DECLARE v_codigo_periodo   VARCHAR(10);
     DECLARE v_periodo_ok       INT DEFAULT 0;
+    DECLARE v_id_plan          SMALLINT UNSIGNED DEFAULT NULL;
+    DECLARE v_ciclo_actual     TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_semestre_per     TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_objetivo   TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_max        TINYINT UNSIGNED DEFAULT 3;
+    DECLARE v_ciclo_curso      TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_estado_acad      VARCHAR(20);
     DECLARE v_id_usuario_est   INT UNSIGNED;
     DECLARE v_estado_cola      VARCHAR(20);
@@ -108,8 +114,8 @@ proc_mat: BEGIN
     -- 1) Matrícula directa con bloqueo transaccional FOR UPDATE (sin exigir turno previo en cola_matricula)
 
     -- 2) Período, alumno hábil y no duplicidad
-    SELECT COUNT(*), COALESCE(MAX(codigo_periodo), '')
-    INTO v_periodo_ok, v_codigo_periodo
+    SELECT COUNT(*), COALESCE(MAX(codigo_periodo), ''), COALESCE(MAX(semestre), 1)
+    INTO v_periodo_ok, v_codigo_periodo, v_semestre_per
     FROM periodos_academicos
     WHERE id_periodo = p_id_periodo
       AND estado = 'ACTIVO'
@@ -122,10 +128,13 @@ proc_mat: BEGIN
         LEAVE proc_mat;
     END IF;
 
-    SELECT id_usuario, estado_academico
-    INTO v_id_usuario_est, v_estado_acad
+    SELECT id_usuario, id_plan, ciclo_actual, estado_academico
+    INTO v_id_usuario_est, v_id_plan, v_ciclo_actual, v_estado_acad
     FROM estudiantes
     WHERE id_estudiante = p_id_estudiante;
+
+    SET v_ciclo_objetivo = IF((v_ciclo_actual % 2) = (v_semestre_per % 2), v_ciclo_actual, LEAST(v_ciclo_actual + 1, 10));
+    SET v_ciclo_max      = LEAST(v_ciclo_objetivo + 2, 10);
 
     IF v_estado_acad IS NULL OR v_estado_acad IN ('EGRESADO', 'RETIRADO') THEN
         ROLLBACK;
@@ -182,7 +191,7 @@ proc_mat: BEGIN
     END IF;
 
     SET v_cred_permitidos  = fn_creditos_permitidos(p_id_estudiante, p_id_periodo);
-    SET v_cred_adicionales = IF(v_cred_permitidos > 22, v_cred_permitidos - 22, 0);
+    SET v_cred_adicionales = fn_creditos_adicionales(p_id_estudiante, p_id_periodo);
     SET v_constancia       = CONCAT('MAT-', v_codigo_periodo, '-', LPAD(p_id_estudiante, 5, '0'));
 
     -- 4) Crear cabecera de matrícula y bloquearla
@@ -281,6 +290,19 @@ proc_mat: BEGIN
             SET p_id_matricula = NULL;
             SET p_codigo_resp  = 'FALTAN_PRERREQUISITOS';
             SET p_mensaje      = CONCAT('No cumple plan o prerrequisitos para la sección ', v_id_seccion, '.');
+            LEAVE proc_mat;
+        END IF;
+
+        SET v_ciclo_curso = NULL;
+        SELECT MIN(ciclo) INTO v_ciclo_curso
+        FROM malla_curricular
+        WHERE id_plan = v_id_plan AND id_curso = v_id_curso;
+
+        IF v_ciclo_curso IS NOT NULL AND v_ciclo_curso > v_ciclo_max AND (p_id_admin IS NULL OR v_rd IS NULL) THEN
+            ROLLBACK;
+            SET p_id_matricula = NULL;
+            SET p_codigo_resp  = 'CICLO_NO_PERMITIDO';
+            SET p_mensaje      = CONCAT('Solo puede adelantar cursos hasta el ciclo ', v_ciclo_max, ' en este período (el curso pertenece al ciclo ', v_ciclo_curso, ').');
             LEAVE proc_mat;
         END IF;
 

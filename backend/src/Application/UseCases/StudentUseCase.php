@@ -80,4 +80,18 @@ final class StudentUseCase
         $out = $this->repo->aplicarResolucion($payload, $idAdmin);
         return SpResult::fromOut($out, 'No se pudo aplicar la resolución al estudiante.');
     }
+
+    public function registrarHistorialCurso(int $idEstudiante, array $body, int $idAdmin): SpResult
+    {
+        $idCurso = isset($body['idCurso']) ? (int)$body['idCurso'] : 0;
+        $estado = trim((string)($body['estado'] ?? ''));
+        $notaFinal = isset($body['notaFinal']) && $body['notaFinal'] !== '' ? (float)$body['notaFinal'] : null;
+
+        if ($idEstudiante <= 0 || $idCurso <= 0 || $estado === '') {
+            return new SpResult(false, 'DATOS_INCOMPLETOS', 'idEstudiante, idCurso y estado son obligatorios.');
+        }
+
+        $out = $this->repo->registrarHistorialCurso($idEstudiante, $idCurso, $estado, $notaFinal, $idAdmin);
+        return SpResult::fromOut($out, 'No se pudo actualizar el historial académico del curso.');
+    }
 }

@@ -206,6 +206,15 @@ export const StudentHomePage: React.FC = () => {
   const idMatricula = cabecera?.id_matricula ?? studentInfo?.id_matricula ?? null;
   const isConfirmed = cabecera?.estado_matricula === 'CONFIRMADA';
   const creditosPermitidos = Number(studentInfo?.creditos_permitidos ?? 22);
+  const creditosBaseCiclo = Number(studentInfo?.creditos_base_ciclo ?? creditosPermitidos);
+  const creditosBonoMerito = Number(studentInfo?.creditos_bono_merito ?? 0);
+  const promedioAnteriorNum =
+    studentInfo?.promedio_semestre_anterior !== null &&
+    studentInfo?.promedio_semestre_anterior !== undefined &&
+    studentInfo?.promedio_semestre_anterior !== ''
+      ? Number(studentInfo.promedio_semestre_anterior)
+      : null;
+  const cicloObjetivo = Number(studentInfo?.ciclo_objetivo ?? studentInfo?.ciclo_actual ?? 1);
 
   // Mapa rápido id_seccion -> OfertaCursoRow
   const ofertaBySeccion = useMemo(() => {
@@ -268,6 +277,42 @@ export const StudentHomePage: React.FC = () => {
       return a.codigo_curso.localeCompare(b.codigo_curso);
     });
   }, [ofertaData]);
+
+  const courseGroups = useMemo(() => {
+    const jaladosOPendientes = groupedCourses.filter(
+      (c) => c.veces_desaprobado > 0 || c.ciclo < cicloObjetivo
+    );
+    const cicloActualCursos = groupedCourses.filter(
+      (c) => c.ciclo === cicloObjetivo && c.veces_desaprobado === 0
+    );
+    const adelantoCursos = groupedCourses.filter(
+      (c) => c.ciclo > cicloObjetivo && c.veces_desaprobado === 0
+    );
+
+    return [
+      {
+        key: 'arrastre',
+        title: 'Jalados / Pendientes',
+        badgeText: `${jaladosOPendientes.length}`,
+        headerClass: 'bg-rose-950/60 text-rose-200 border-rose-400/20',
+        courses: jaladosOPendientes,
+      },
+      {
+        key: 'actual',
+        title: `Tu Ciclo (Ciclo ${cicloObjetivo})`,
+        badgeText: `${cicloActualCursos.length}`,
+        headerClass: 'bg-[#071B30] text-[#D4AF37] border-[#D4AF37]/30',
+        courses: cicloActualCursos,
+      },
+      {
+        key: 'adelanto',
+        title: `Adelanto (Ciclo ${Math.min(cicloObjetivo + 2, 10)})`,
+        badgeText: `${adelantoCursos.length}`,
+        headerClass: 'bg-amber-950/50 text-amber-200 border-amber-400/25',
+        courses: adelantoCursos,
+      },
+    ].filter((g) => g.courses.length > 0);
+  }, [groupedCourses, cicloObjetivo]);
 
   // Bloques horarios activos para la grilla semanal
   const activeScheduleBlocks = useMemo(
@@ -640,165 +685,187 @@ export const StudentHomePage: React.FC = () => {
                     Tus cursos quedaron registrados oficialmente en el periodo {studentInfo?.codigo_periodo ?? periodo?.codigo_periodo}. Puedes revisar tu horario e imprimir tu ficha.
                   </p>
                 </div>
-              ) : groupedCourses.length === 0 ? (
+              ) : courseGroups.length === 0 ? (
                 <div className="p-5 text-center text-xs text-blue-100/70">
                   No hay asignaturas disponibles para matrícula en este semestre.
                 </div>
               ) : (
-                groupedCourses.map((course) => {
-                  const isExpanded = expandedCourseIds.includes(course.id_curso);
-                  const selectedSec = course.secciones.find((s) => activeSectionIds.has(s.id_seccion));
-                  const isReprobado = course.veces_desaprobado > 0;
-                  const isAdelanto =
-                    studentInfo && course.ciclo > Number(studentInfo.ciclo_actual);
+                courseGroups.map((group) => (
+                  <div key={group.key}>
+                    <div
+                      className={`px-3.5 py-2 border-y flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider sticky top-0 z-10 backdrop-blur-xs ${group.headerClass}`}
+                    >
+                      <span>{group.title}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-black/25 font-mono text-[10px]">
+                        {group.badgeText}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-white/10">
+                      {group.courses.map((course) => {
+                        const isExpanded = expandedCourseIds.includes(course.id_curso);
+                        const selectedSec = course.secciones.find((s) =>
+                          activeSectionIds.has(s.id_seccion)
+                        );
+                        const isReprobado = course.veces_desaprobado > 0;
+                        const isPendienteAnterior = !isReprobado && course.ciclo < cicloObjetivo;
+                        const isAdelanto = course.ciclo > cicloObjetivo;
 
-                  return (
-                    <div key={course.id_curso} className="select-none">
-                      <button
-                        type="button"
-                        onClick={() => toggleCourseAccordion(course.id_curso)}
-                        className={`w-full px-3.5 py-3 text-left flex items-start gap-2.5 transition-colors ${
-                          selectedSec
-                            ? 'bg-white/10 border-l-4 border-l-[#D4AF37]'
-                            : 'hover:bg-white/5'
-                        }`}
-                      >
-                        <span className="mt-0.5 text-[#D4AF37] shrink-0">
-                          {isExpanded ? (
-                            <ChevronDown className="w-4 h-4" />
-                          ) : (
-                            <ChevronRight className="w-4 h-4" />
-                          )}
-                        </span>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="font-mono text-[10px] font-bold text-[#D4AF37]">
-                              {course.codigo_curso} · Ciclo {course.ciclo}
-                            </span>
-                            <span className="text-[10px] font-bold text-blue-100/80">
-                              {course.creditos} cr.
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-white leading-snug mt-0.5">
-                            {course.curso}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            {selectedSec && (
-                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
-                                <CheckCircle2 className="w-3 h-3" />
-                                {TURNO_LABEL[selectedSec.turno] ?? selectedSec.turno} · Sec.{' '}
-                                {selectedSec.codigo_seccion}
-                              </span>
-                            )}
-                            {isReprobado && (
-                              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[10px] font-bold">
-                                {course.veces_desaprobado + 1}da/3ra vez
-                              </span>
-                            )}
-                            {!isReprobado && isAdelanto && (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px] font-bold">
-                                Adelanto
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </button>
-
-                      {/* Opciones de Turno (Mañana / Tarde / Noche) */}
-                      {isExpanded && (
-                        <div className="bg-[#071B30] px-3.5 py-2 space-y-2 border-t border-white/10">
-                          {course.secciones.map((sec) => {
-                            const selected = activeSectionIds.has(sec.id_seccion);
-                            const vacLibres = Number(sec.vacantes_libres);
-                            const hasVacantes = vacLibres > 0;
-                            const cruceMsg = !selected
-                              ? detectScheduleConflict(sec.id_seccion, sec.id_curso)
-                              : null;
-                            const inEspera = listaEspera.some(
-                              (w) => w.id_seccion === sec.id_seccion && w.estado === 'EN_ESPERA'
-                            );
-
-                            return (
-                              <div
-                                key={sec.id_seccion}
-                                className={`rounded-lg p-2.5 border text-xs transition ${
-                                  selected
-                                    ? 'border-[#D4AF37] bg-[#0A2540]'
-                                    : 'border-white/10 bg-white/[0.04]'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="font-extrabold text-white">
-                                    {TURNO_LABEL[sec.turno] ?? sec.turno} · Sec. {sec.codigo_seccion}
-                                  </span>
-                                  <span
-                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                      hasVacantes
-                                        ? 'bg-emerald-500/20 text-emerald-200'
-                                        : 'bg-rose-500/20 text-rose-200'
-                                    }`}
-                                  >
-                                    {hasVacantes ? `${vacLibres} vac.` : 'Sin vac.'}
-                                  </span>
-                                </div>
-
-                                <div className="text-[11px] text-blue-100/75 mt-1 truncate">
-                                  {sec.docente} · {sec.codigo_aula}
-                                </div>
-                                <div className="text-[10px] font-mono text-amber-200/90 mt-0.5">
-                                  {sec.horario_resumen}
-                                </div>
-
-                                {cruceMsg && (
-                                  <div className="text-[10px] text-rose-300 font-semibold mt-1">
-                                    Cruce horario con {cruceMsg}
-                                  </div>
+                        return (
+                          <div key={course.id_curso} className="select-none">
+                            <button
+                              type="button"
+                              onClick={() => toggleCourseAccordion(course.id_curso)}
+                              className={`w-full px-3.5 py-3 text-left flex items-start gap-2.5 transition-colors ${
+                                selectedSec
+                                  ? 'bg-white/10 border-l-4 border-l-[#D4AF37]'
+                                  : 'hover:bg-white/5'
+                              }`}
+                            >
+                              <span className="mt-0.5 text-[#D4AF37] shrink-0">
+                                {isExpanded ? (
+                                  <ChevronDown className="w-4 h-4" />
+                                ) : (
+                                  <ChevronRight className="w-4 h-4" />
                                 )}
-
-                                <div className="mt-2 flex justify-end">
-                                  {selected ? (
-                                    <span className="text-[11px] font-bold text-[#D4AF37]">
-                                      Seleccionado ✓
+                              </span>
+                              <div className="flex-1 min-w-0">
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="font-mono text-[10px] font-bold text-[#D4AF37]">
+                                    {course.codigo_curso} · Ciclo {course.ciclo}
+                                  </span>
+                                  <span className="text-[10px] font-bold text-blue-100/80">
+                                    {course.creditos} cr.
+                                  </span>
+                                </div>
+                                <div className="text-xs font-bold text-white leading-snug mt-0.5">
+                                  {course.curso}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  {selectedSec && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                                      <CheckCircle2 className="w-3 h-3" />
+                                      {TURNO_LABEL[selectedSec.turno] ?? selectedSec.turno} · Sec.{' '}
+                                      {selectedSec.codigo_seccion}
                                     </span>
-                                  ) : !hasVacantes ? (
-                                    inEspera ? (
-                                      <span className="text-[10px] font-bold text-amber-300">
-                                        En lista de espera
-                                      </span>
-                                    ) : idMatricula ? (
-                                      <button
-                                        type="button"
-                                        disabled={actionBusy}
-                                        onClick={() => handleInscribirEspera(sec)}
-                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold hover:bg-amber-400"
-                                      >
-                                        <Users className="w-3 h-3" />
-                                        Lista de Espera
-                                      </button>
-                                    ) : (
-                                      <span className="text-[10px] text-rose-300 font-semibold">
-                                        Agotado
-                                      </span>
-                                    )
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      disabled={actionBusy || Boolean(cruceMsg)}
-                                      onClick={() => handleSelectSection(sec)}
-                                      className="px-3 py-1 rounded bg-[#D4AF37] text-[#0A2540] text-[11px] font-extrabold hover:bg-amber-300 disabled:opacity-40 transition"
-                                    >
-                                      Elegir {TURNO_LABEL[sec.turno] ?? sec.turno}
-                                    </button>
+                                  )}
+                                  {isReprobado && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[10px] font-bold">
+                                      Jalado · {course.veces_desaprobado + 1}da/3ra vez
+                                    </span>
+                                  )}
+                                  {isPendienteAnterior && (
+                                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-200 text-[10px] font-bold">
+                                      Pendiente · Ciclo {course.ciclo}
+                                    </span>
+                                  )}
+                                  {!isReprobado && isAdelanto && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px] font-bold">
+                                      Adelanto
+                                    </span>
                                   )}
                                 </div>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            </button>
+
+                            {/* Opciones de Turno (Mañana / Tarde / Noche) */}
+                            {isExpanded && (
+                              <div className="bg-[#071B30] px-3.5 py-2 space-y-2 border-t border-white/10">
+                                {course.secciones.map((sec) => {
+                                  const selected = activeSectionIds.has(sec.id_seccion);
+                                  const vacLibres = Number(sec.vacantes_libres);
+                                  const hasVacantes = vacLibres > 0;
+                                  const cruceMsg = !selected
+                                    ? detectScheduleConflict(sec.id_seccion, sec.id_curso)
+                                    : null;
+                                  const inEspera = listaEspera.some(
+                                    (w) => w.id_seccion === sec.id_seccion && w.estado === 'EN_ESPERA'
+                                  );
+
+                                  return (
+                                    <div
+                                      key={sec.id_seccion}
+                                      className={`rounded-lg p-2.5 border text-xs transition ${
+                                        selected
+                                          ? 'border-[#D4AF37] bg-[#0A2540]'
+                                          : 'border-white/10 bg-white/[0.04]'
+                                      }`}
+                                    >
+                                      <div className="flex items-center justify-between gap-2">
+                                        <span className="font-extrabold text-white">
+                                          {TURNO_LABEL[sec.turno] ?? sec.turno} · Sec.{' '}
+                                          {sec.codigo_seccion}
+                                        </span>
+                                        <span
+                                          className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                            hasVacantes
+                                              ? 'bg-emerald-500/20 text-emerald-200'
+                                              : 'bg-rose-500/20 text-rose-200'
+                                          }`}
+                                        >
+                                          {hasVacantes ? `${vacLibres} vac.` : 'Sin vac.'}
+                                        </span>
+                                      </div>
+
+                                      <div className="text-[11px] text-blue-100/75 mt-1 truncate">
+                                        {sec.docente} · {sec.codigo_aula}
+                                      </div>
+                                      <div className="text-[10px] font-mono text-amber-200/90 mt-0.5">
+                                        {sec.horario_resumen}
+                                      </div>
+
+                                      {cruceMsg && (
+                                        <div className="text-[10px] text-rose-300 font-semibold mt-1">
+                                          Cruce horario con {cruceMsg}
+                                        </div>
+                                      )}
+
+                                      <div className="mt-2 flex justify-end">
+                                        {selected ? (
+                                          <span className="text-[11px] font-bold text-[#D4AF37]">
+                                            Seleccionado ✓
+                                          </span>
+                                        ) : !hasVacantes ? (
+                                          inEspera ? (
+                                            <span className="text-[10px] font-bold text-amber-300">
+                                              En lista de espera
+                                            </span>
+                                          ) : idMatricula ? (
+                                            <button
+                                              type="button"
+                                              disabled={actionBusy}
+                                              onClick={() => handleInscribirEspera(sec)}
+                                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold hover:bg-amber-400"
+                                            >
+                                              <Users className="w-3 h-3" />
+                                              Lista de Espera
+                                            </button>
+                                          ) : (
+                                            <span className="text-[10px] text-rose-300 font-semibold">
+                                              Agotado
+                                            </span>
+                                          )
+                                        ) : (
+                                          <button
+                                            type="button"
+                                            disabled={actionBusy || Boolean(cruceMsg)}
+                                            onClick={() => handleSelectSection(sec)}
+                                            className="px-3 py-1 rounded bg-[#D4AF37] text-[#0A2540] text-[11px] font-extrabold hover:bg-amber-300 disabled:opacity-40 transition"
+                                          >
+                                            Elegir {TURNO_LABEL[sec.turno] ?? sec.turno}
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })
+                  </div>
+                ))
               )}
             </div>
           </div>
@@ -840,8 +907,36 @@ export const StudentHomePage: React.FC = () => {
             </div>
             <div className="flex items-baseline gap-2">
               <span className="font-bold text-slate-500 w-36 shrink-0">Créditos:</span>
-              <span className="font-bold text-slate-800">
-                {creditosPermitidos}.00 máx. ({currentCredits} sel.)
+              <span className="font-bold text-slate-800 inline-flex flex-wrap items-center gap-1.5">
+                <span>
+                  {creditosPermitidos}.00 máx. ({currentCredits} sel.)
+                </span>
+                {creditosBonoMerito > 0 ? (
+                  <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                    Base {creditosBaseCiclo} + {creditosBonoMerito} mérito
+                  </span>
+                ) : (
+                  <span className="text-xs font-medium text-slate-500">
+                    (Tope ciclo {creditosBaseCiclo})
+                  </span>
+                )}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Prom. anterior:</span>
+              <span className="font-semibold text-slate-700">
+                {promedioAnteriorNum !== null && !Number.isNaN(promedioAnteriorNum) ? (
+                  <>
+                    <span className="font-mono font-bold text-[#0A2540]">
+                      {promedioAnteriorNum.toFixed(2)}
+                    </span>{' '}
+                    <span className="text-xs text-slate-500">
+                      {promedioAnteriorNum >= 14 ? '(≥ 14.00 · +4 cr.)' : '(< 14.00 · Sin bono)'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-xs text-slate-500">Sin registro (ingresante / convalidado)</span>
+                )}
               </span>
             </div>
             <div className="flex items-baseline gap-2">

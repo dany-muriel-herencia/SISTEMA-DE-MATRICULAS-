@@ -20,8 +20,15 @@ CREATE PROCEDURE sp_solicitar_rectificacion(
     OUT p_mensaje            VARCHAR(255)
 )
 proc_sol_rec: BEGIN
-    DECLARE v_id_periodo  SMALLINT UNSIGNED;
-    DECLARE v_estado_mat  VARCHAR(20);
+    DECLARE v_id_periodo     SMALLINT UNSIGNED;
+    DECLARE v_id_est         INT UNSIGNED DEFAULT NULL;
+    DECLARE v_id_plan        SMALLINT UNSIGNED DEFAULT NULL;
+    DECLARE v_ciclo_actual   TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_semestre_per   TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_objetivo TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_max      TINYINT UNSIGNED DEFAULT 3;
+    DECLARE v_ciclo_curso    TINYINT UNSIGNED DEFAULT NULL;
+    DECLARE v_estado_mat     VARCHAR(20);
     DECLARE v_estado_per  VARCHAR(20);
     DECLARE v_ini         DATETIME;
     DECLARE v_fin         DATETIME;
@@ -63,7 +70,7 @@ proc_sol_rec: BEGIN
 
     START TRANSACTION;
 
-    SELECT id_periodo, estado INTO v_id_periodo, v_estado_mat
+    SELECT id_estudiante, id_periodo, estado INTO v_id_est, v_id_periodo, v_estado_mat
     FROM matriculas
     WHERE id_matricula = p_id_matricula
     FOR UPDATE;
@@ -82,8 +89,8 @@ proc_sol_rec: BEGIN
         LEAVE proc_sol_rec;
     END IF;
 
-    SELECT inicio_rectificacion, fin_rectificacion, estado
-    INTO   v_ini, v_fin, v_estado_per
+    SELECT inicio_rectificacion, fin_rectificacion, estado, COALESCE(semestre, 1)
+    INTO   v_ini, v_fin, v_estado_per, v_semestre_per
     FROM   periodos_academicos
     WHERE  id_periodo = v_id_periodo;
 
@@ -124,6 +131,27 @@ proc_sol_rec: BEGIN
         SET p_codigo_resp = 'SECCION_NO_VALIDA';
         SET p_mensaje     = 'La sección de destino no existe o pertenece a otro período.';
         LEAVE proc_sol_rec;
+    END IF;
+
+    IF p_tipo_movimiento = 'AGREGAR' THEN
+        SELECT id_plan, ciclo_actual INTO v_id_plan, v_ciclo_actual
+        FROM estudiantes
+        WHERE id_estudiante = v_id_est;
+
+        SET v_ciclo_objetivo = IF((v_ciclo_actual % 2) = (v_semestre_per % 2), v_ciclo_actual, LEAST(v_ciclo_actual + 1, 10));
+        SET v_ciclo_max      = LEAST(v_ciclo_objetivo + 2, 10);
+
+        SELECT MIN(mc.ciclo) INTO v_ciclo_curso
+        FROM secciones s
+        INNER JOIN malla_curricular mc ON mc.id_curso = s.id_curso AND mc.id_plan = v_id_plan
+        WHERE s.id_seccion = p_id_seccion_destino;
+
+        IF v_ciclo_curso IS NOT NULL AND v_ciclo_curso > v_ciclo_max THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CICLO_NO_PERMITIDO';
+            SET p_mensaje     = CONCAT('Solo puede adelantar cursos hasta el ciclo ', v_ciclo_max, ' en este período (el curso pertenece al ciclo ', v_ciclo_curso, ').');
+            LEAVE proc_sol_rec;
+        END IF;
     END IF;
 
     IF p_tipo_movimiento = 'CAMBIO_SECCION' THEN

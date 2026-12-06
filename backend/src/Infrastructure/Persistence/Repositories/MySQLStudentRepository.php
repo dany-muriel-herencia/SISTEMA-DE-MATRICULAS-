@@ -149,4 +149,213 @@ final class MySQLStudentRepository implements StudentRepositoryInterface
         );
         return $res['out'];
     }
+
+    public function registrarHistorialCurso(
+        int $idEstudiante,
+        int $idCurso,
+        string $estadoHistorial,
+        ?float $notaFinal,
+        int $idAdmin
+    ): array {
+        $estado = strtoupper(trim($estadoHistorial));
+        if (!in_array($estado, ['APROBADO', 'DESAPROBADO', 'PENDIENTE'], true)) {
+            return [
+                'codigo' => 'ESTADO_INVALIDO',
+                'mensaje' => 'El estado debe ser APROBADO, DESAPROBADO o PENDIENTE.',
+            ];
+        }
+
+        $nota = null;
+        if ($estado === 'APROBADO') {
+            $nota = $notaFinal ?? 14.00;
+            if ($nota < 10.50 || $nota > 20.00) {
+                return [
+                    'codigo' => 'NOTA_INVALIDA',
+                    'mensaje' => 'Para APROBADO la nota debe estar entre 10.50 y 20.00.',
+                ];
+            }
+        } elseif ($estado === 'DESAPROBADO') {
+            $nota = $notaFinal ?? 8.00;
+            if ($nota < 0.00 || $nota >= 10.50) {
+                return [
+                    'codigo' => 'NOTA_INVALIDA',
+                    'mensaje' => 'Para DESAPROBADO la nota debe ser menor a 10.50 (entre 0.00 y 10.49).',
+                ];
+            }
+        }
+
+        $this->pdo->beginTransaction();
+        try {
+            $stmtEst = $this->pdo->prepare('SELECT id_plan FROM estudiantes WHERE id_estudiante = :id FOR UPDATE');
+            $stmtEst->execute([':id' => $idEstudiante]);
+            $idPlan = $stmtEst->fetchColumn();
+            if ($idPlan === false) {
+                $this->pdo->rollBack();
+                return ['codigo' => 'ESTUDIANTE_NO_EXISTE', 'mensaje' => 'El estudiante indicado no existe.'];
+            }
+
+            $stmtPlan = $this->pdo->prepare(
+                'SELECT 1 FROM malla_curricular WHERE id_plan = :plan AND id_curso = :curso LIMIT 1'
+            );
+            $stmtPlan->execute([':plan' => (int)$idPlan, ':curso' => $idCurso]);
+            if (!$stmtPlan->fetchColumn()) {
+                $this->pdo->rollBack();
+                return [
+                    'codigo' => 'CURSO_FUERA_PLAN',
+                    'mensaje' => 'El curso indicado no pertenece al plan de estudios del estudiante.',
+                ];
+            }
+
+            $idPeriodoHist = (int)($this->pdo->query(
+                "SELECT id_periodo FROM periodos_academicos WHERE estado = 'CERRADO' ORDER BY id_periodo ASC LIMIT 1"
+            )->fetchColumn() ?: 1);
+
+            if ($estado === 'PENDIENTE') {
+                $stmtDel = $this->pdo->prepare(
+                    'DELETE dm FROM detalle_matricula dm
+                     INNER JOIN matriculas m ON m.id_matricula = dm.id_matricula
+                     INNER JOIN secciones s ON s.id_seccion = dm.id_seccion
+                     WHERE m.id_estudiante = :est
+                       AND m.id_periodo = :per
+                       AND s.id_curso = :cur'
+                );
+                $stmtDel->execute([
+                    ':est' => $idEstudiante,
+                    ':per' => $idPeriodoHist,
+                    ':cur' => $idCurso,
+                ]);
+            } else {
+                $stmtSec = $this->pdo->prepare(
+                    "SELECT id_seccion FROM secciones WHERE id_periodo = :per AND id_curso = :cur AND codigo_seccion = 'H' LIMIT 1"
+                );
+                $stmtSec->execute([':per' => $idPeriodoHist, ':cur' => $idCurso]);
+                $idSeccionHist = $stmtSec->fetchColumn();
+
+                if ($idSeccionHist === false) {
+                    $idAula = (int)($this->pdo->query(
+                        "SELECT COALESCE((SELECT id_aula FROM aulas WHERE codigo_aula = 'AULA-01' LIMIT 1), (SELECT id_aula FROM aulas ORDER BY id_aula ASC LIMIT 1))"
+                    )->fetchColumn() ?: 1);
+                    $idDocente = (int)($this->pdo->query(
+                        "SELECT COALESCE((SELECT id_usuario FROM usuarios WHERE codigo_usuario = 'DOC-301' LIMIT 1), (SELECT u.id_usuario FROM usuarios u INNER JOIN roles r ON r.id_rol = u.id_rol WHERE r.nombre_rol = 'DOCENTE' AND u.estado = 'ACTIVO' ORDER BY u.id_usuario ASC LIMIT 1))"
+                    )->fetchColumn() ?: 4);
+
+                    $stmtInsSec = $this->pdo->prepare(
+                        "INSERT IGNORE INTO secciones (id_periodo, id_curso, id_aula, id_docente, codigo_seccion, turno, vacantes_total, vacantes_ocupadas, vacantes_extra)
+                         VALUES (:per, :cur, :aula, :doc, 'H', 'MANANA', 500, 0, 0)"
+                    );
+                    $stmtInsSec->execute([
+                        ':per' => $idPeriodoHist,
+                        ':cur' => $idCurso,
+                        ':aula' => $idAula,
+                        ':doc' => $idDocente,
+                    ]);
+
+                    $stmtSec->execute([':per' => $idPeriodoHist, ':cur' => $idCurso]);
+                    $idSeccionHist = (int)$stmtSec->fetchColumn();
+                } else {
+                    $idSeccionHist = (int)$idSeccionHist;
+                }
+
+                $stmtMat = $this->pdo->prepare(
+                    'SELECT id_matricula FROM matriculas WHERE id_estudiante = :est AND id_periodo = :per FOR UPDATE'
+                );
+                $stmtMat->execute([':est' => $idEstudiante, ':per' => $idPeriodoHist]);
+                $idMatriculaHist = $stmtMat->fetchColumn();
+
+                if ($idMatriculaHist === false) {
+                    $stmtInsMat = $this->pdo->prepare(
+                        "INSERT INTO matriculas (id_estudiante, id_periodo, tipo_matricula, estado, total_creditos, nro_constancia)
+                         VALUES (:est, :per, 'REGULAR', 'CONFIRMADA', 22, :constancia)"
+                    );
+                    $stmtInsMat->execute([
+                        ':est' => $idEstudiante,
+                        ':per' => $idPeriodoHist,
+                        ':constancia' => "HIST-{$idPeriodoHist}-{$idEstudiante}",
+                    ]);
+                    $idMatriculaHist = (int)$this->pdo->lastInsertId();
+                } else {
+                    $idMatriculaHist = (int)$idMatriculaHist;
+                }
+
+                $stmtDelOther = $this->pdo->prepare(
+                    'DELETE dm FROM detalle_matricula dm
+                     INNER JOIN secciones s ON s.id_seccion = dm.id_seccion
+                     WHERE dm.id_matricula = :mat
+                       AND s.id_curso = :cur
+                       AND dm.id_seccion <> :sec'
+                );
+                $stmtDelOther->execute([
+                    ':mat' => $idMatriculaHist,
+                    ':cur' => $idCurso,
+                    ':sec' => $idSeccionHist,
+                ]);
+
+                $stmtUpsertDet = $this->pdo->prepare(
+                    "INSERT INTO detalle_matricula (id_matricula, id_seccion, estado, nota_final, origen)
+                     VALUES (:mat, :sec, 'INSCRITO', :nota, 'PRIMERA_VEZ')
+                     ON DUPLICATE KEY UPDATE
+                         estado = 'INSCRITO',
+                         nota_final = VALUES(nota_final)"
+                );
+                $stmtUpsertDet->execute([
+                    ':mat' => $idMatriculaHist,
+                    ':sec' => $idSeccionHist,
+                    ':nota' => $nota,
+                ]);
+            }
+
+            $stmtCred = $this->pdo->prepare(
+                "SELECT COALESCE(SUM(c.creditos), 0)
+                 FROM (
+                     SELECT DISTINCT s.id_curso
+                     FROM detalle_matricula dm
+                     INNER JOIN matriculas m ON m.id_matricula = dm.id_matricula
+                     INNER JOIN secciones s ON s.id_seccion = dm.id_seccion
+                     INNER JOIN periodos_academicos pa ON pa.id_periodo = m.id_periodo
+                     WHERE m.id_estudiante = :est
+                       AND m.estado <> 'ANULADA'
+                       AND (
+                           (dm.estado = 'INSCRITO' AND dm.nota_final IS NOT NULL AND dm.nota_final >= 10.50 AND pa.estado = 'CERRADO')
+                           OR dm.estado = 'CONVALIDADO'
+                       )
+                 ) ap
+                 INNER JOIN cursos c ON c.id_curso = ap.id_curso"
+            );
+            $stmtCred->execute([':est' => $idEstudiante]);
+            $credAprob = (int)$stmtCred->fetchColumn();
+
+            $this->pdo->exec('SET @app_id_admin = ' . $idAdmin);
+            $stmtUpdEst = $this->pdo->prepare(
+                'UPDATE estudiantes SET creditos_aprobados = :cred WHERE id_estudiante = :est'
+            );
+            $stmtUpdEst->execute([':cred' => $credAprob, ':est' => $idEstudiante]);
+            $this->pdo->exec('SET @app_id_admin = NULL');
+
+            $stmtAud = $this->pdo->prepare(
+                "INSERT INTO auditoria (id_usuario, modulo, accion, tabla_afectada, id_registro, detalle)
+                 VALUES (:admin, 'ESTUDIANTES', 'ACTUALIZAR_HISTORIAL_CURSO', 'detalle_matricula', :est, :det)"
+            );
+            $stmtAud->execute([
+                ':admin' => $idAdmin,
+                ':est' => $idEstudiante,
+                ':det' => "Curso {$idCurso} -> {$estado}" . ($nota !== null ? " (Nota {$nota})" : ''),
+            ]);
+
+            $this->pdo->commit();
+            return [
+                'idResultado' => $idEstudiante,
+                'codigo' => 'EXITO',
+                'mensaje' => 'Historial académico del curso actualizado correctamente.',
+            ];
+        } catch (\Throwable $e) {
+            $this->pdo->exec('SET @app_id_admin = NULL');
+            if ($this->pdo->inTransaction()) {
+                $this->pdo->rollBack();
+            }
+            return [
+                'codigo' => 'ERROR_SQL',
+                'mensaje' => 'Error al actualizar historial: ' . $e->getMessage(),
+            ];
+        }
+    }
 }
