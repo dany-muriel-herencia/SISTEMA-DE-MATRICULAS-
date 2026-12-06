@@ -1,0 +1,390 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Presentation\Controllers;
+
+use App\Application\UseCases\EnrollmentUseCase;
+use App\Infrastructure\Persistence\Repositories\MySQLEnrollmentRepository;
+use App\Presentation\Http\ApiResponse;
+use App\Presentation\Http\Router;
+use App\Presentation\Middleware\AuthMiddleware;
+use App\Presentation\Validators\RequestValidator;
+
+final class EnrollmentController
+{
+    private ?EnrollmentUseCase $useCase;
+
+    public function __construct(?EnrollmentUseCase $useCase = null)
+    {
+        $this->useCase = $useCase;
+    }
+
+    private function useCase(): EnrollmentUseCase
+    {
+        return $this->useCase ??= new EnrollmentUseCase(new MySQLEnrollmentRepository());
+    }
+
+    // TX-01: Matrícula transaccional completa (sp_registrar_matricula_completa)
+    public function registrarMatriculaCompleta(): void
+    {
+        $auth = AuthMiddleware::requireAuth();
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $out = $this->useCase()->registrarMatriculaCompleta($body, $auth);
+        ApiResponse::fromSpResult($out['result'], (int)$out['status']);
+    }
+
+    public function preValidar(): void
+    {
+        $auth = AuthMiddleware::requireAuth();
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idEstudiante = RequestValidator::positiveInt($body, 'idEstudiante') ?: (int)($auth['idEstudiante'] ?? 0);
+        $idPeriodo = RequestValidator::positiveInt($body, 'idPeriodo');
+
+        if ($idEstudiante <= 0 || $idPeriodo <= 0) {
+            ApiResponse::error('idEstudiante e idPeriodo son obligatorios.', 400, 'DATOS_INCOMPLETOS');
+            return;
+        }
+
+        if (strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE' && $idEstudiante !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Acceso denegado.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        ApiResponse::success(
+            $this->useCase()->preValidar(
+                $idEstudiante,
+                $idPeriodo,
+                RequestValidator::optionalInt($body, 'idMatricula'),
+                RequestValidator::optionalInt($body, 'idSeccion'),
+                RequestValidator::optionalInt($body, 'idCurso')
+            )
+        );
+    }
+
+    public function crearPendiente(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idAdmin = strtoupper((string)($auth['rol'] ?? '')) === 'ADMINISTRADOR' ? (int)$auth['idUsuario'] : null;
+        $spRes = $this->useCase()->crearPendiente(
+            RequestValidator::positiveInt($body, 'idEstudiante'),
+            RequestValidator::positiveInt($body, 'idPeriodo'),
+            $idAdmin,
+            RequestValidator::optionalString($body, 'numeroRd')
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function confirmar(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idAdmin = strtoupper((string)($auth['rol'] ?? '')) === 'ADMINISTRADOR' ? (int)$auth['idUsuario'] : null;
+        $spRes = $this->useCase()->confirmar(RequestValidator::positiveInt($body, 'idMatricula'), $idAdmin);
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function inscribirCurso(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->inscribirCurso(
+            RequestValidator::positiveInt($body, 'idMatricula'),
+            RequestValidator::positiveInt($body, 'idSeccion')
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function retirarCurso(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idAdmin = strtoupper((string)($auth['rol'] ?? '')) === 'ADMINISTRADOR' ? (int)$auth['idUsuario'] : null;
+        $spRes = $this->useCase()->retirarCurso(
+            RequestValidator::positiveInt($body, 'idMatricula'),
+            RequestValidator::positiveInt($body, 'idSeccion'),
+            $idAdmin,
+            RequestValidator::optionalString($body, 'motivo')
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function anular(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->anularMatricula(
+            RequestValidator::positiveInt($body, 'idMatricula'),
+            (int)$auth['idUsuario'],
+            RequestValidator::nonEmptyString($body, 'motivo') ?: 'Anulación administrativa'
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function aplicarExcepcion(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->aplicarExcepcion(
+            RequestValidator::positiveInt($body, 'idMatricula'),
+            (int)$auth['idUsuario'],
+            RequestValidator::nonEmptyString($body, 'tipoExcepcion'),
+            RequestValidator::nonEmptyString($body, 'numeroRd'),
+            RequestValidator::nonEmptyString($body, 'descripcion'),
+            (int)($body['creditosExtra'] ?? 0)
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function consultarMatricula(string $idEstudiante, string $idPeriodo): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $idEst = (int)$idEstudiante;
+        if (strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE' && $idEst !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Solo puede consultar su propia matrícula.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        ApiResponse::success($this->useCase()->consultarMatricula($idEst, (int)$idPeriodo));
+    }
+
+    public function listarOfertaEstudiante(string $idEstudiante, string $idPeriodo): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $idEst = (int)$idEstudiante;
+        if (strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE' && $idEst !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Acceso denegado.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        ApiResponse::success($this->useCase()->listarOfertaEstudiante($idEst, (int)$idPeriodo));
+    }
+
+    public function listarColaPeriodo(string $idPeriodo): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR']) === null) {
+            return;
+        }
+
+        ApiResponse::success($this->useCase()->listarColaPeriodo((int)$idPeriodo));
+    }
+
+    public function ingresarCola(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $rol = strtoupper((string)($auth['rol'] ?? ''));
+        $idEst = RequestValidator::positiveInt($body, 'idEstudiante') ?: (int)($auth['idEstudiante'] ?? 0);
+        if ($rol === 'ESTUDIANTE' && $idEst !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Solo puede ingresar a la cola con su propio código.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        $idAdmin = $rol === 'ADMINISTRADOR' ? (int)$auth['idUsuario'] : null;
+        $spRes = $this->useCase()->ingresarOPriorizarCola($idEst, RequestValidator::positiveInt($body, 'idPeriodo'), $idAdmin);
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function priorizarCola(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->ingresarOPriorizarCola(
+            RequestValidator::positiveInt($body, 'idEstudiante'),
+            RequestValidator::positiveInt($body, 'idPeriodo'),
+            (int)$auth['idUsuario']
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function atenderSiguienteCola(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->atenderSiguienteCola(
+            RequestValidator::positiveInt($body, 'idPeriodo'),
+            (int)($body['maxEnTurno'] ?? 30)
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function finalizarTurnoCola(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->finalizarTurnoCola(RequestValidator::positiveInt($body, 'idCola'));
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function abandonarCola(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idEst = RequestValidator::positiveInt($body, 'idEstudiante') ?: (int)($auth['idEstudiante'] ?? 0);
+        if (strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE' && $idEst !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Acceso denegado.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        $spRes = $this->useCase()->abandonarCola($idEst, RequestValidator::positiveInt($body, 'idPeriodo'));
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function expirarTurnosCola(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $spRes = $this->useCase()->expirarTurnosCola(
+            RequestValidator::positiveInt($body, 'idPeriodo'),
+            (int)($body['minutos'] ?? 15)
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function consultarPosicionCola(string $idEstudiante, string $idPeriodo): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
+            return;
+        }
+
+        $idEst = (int)$idEstudiante;
+        if (strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE' && $idEst !== (int)($auth['idEstudiante'] ?? 0)) {
+            ApiResponse::error('Acceso denegado.', 403, 'ACCESO_DENEGADO');
+            return;
+        }
+
+        ApiResponse::success($this->useCase()->consultarPosicionCola($idEst, (int)$idPeriodo));
+    }
+
+    public function gestionarListaEspera(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $accion = strtoupper(RequestValidator::nonEmptyString($body, 'accion'));
+        $idMatricula = RequestValidator::positiveInt($body, 'idMatricula');
+        $idSeccion = RequestValidator::positiveInt($body, 'idSeccion');
+
+        if ($accion === '' || $idMatricula <= 0 || $idSeccion <= 0) {
+            ApiResponse::error('accion, idMatricula e idSeccion son obligatorios.', 400, 'DATOS_INCOMPLETOS');
+            return;
+        }
+
+        ApiResponse::fromSpResult($this->useCase()->gestionarListaEspera($accion, $idMatricula, $idSeccion));
+    }
+
+    public function inscribirListaEspera(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        ApiResponse::fromSpResult(
+            $this->useCase()->gestionarListaEspera(
+                'INSCRIBIR',
+                RequestValidator::positiveInt($body, 'idMatricula'),
+                RequestValidator::positiveInt($body, 'idSeccion')
+            )
+        );
+    }
+
+    public function cancelarListaEspera(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        ApiResponse::fromSpResult(
+            $this->useCase()->gestionarListaEspera(
+                'CANCELAR',
+                RequestValidator::positiveInt($body, 'idMatricula'),
+                RequestValidator::positiveInt($body, 'idSeccion')
+            )
+        );
+    }
+
+    public function promoverListaEspera(): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR']) === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        ApiResponse::fromSpResult($this->useCase()->promoverListaEspera(RequestValidator::positiveInt($body, 'idSeccion')));
+    }
+
+    public function consultarListaEspera(string $idMatricula): void
+    {
+        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+            return;
+        }
+
+        ApiResponse::success($this->useCase()->consultarListaEspera((int)$idMatricula));
+    }
+}
