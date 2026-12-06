@@ -15,7 +15,7 @@ DELIMITER $$
 
 DROP PROCEDURE IF EXISTS sp_guardar_estructura_academica$$
 CREATE PROCEDURE sp_guardar_estructura_academica( 
-    IN  p_entidad      VARCHAR(20),
+    IN  p_entidad      VARCHAR(30),
     IN  p_id_registro  INT UNSIGNED,
     IN  p_id_padre     INT UNSIGNED,
     IN  p_codigo       VARCHAR(25),
@@ -38,7 +38,7 @@ CREATE PROCEDURE sp_guardar_estructura_academica(
     OUT p_mensaje      VARCHAR(255)
 )
 proc_acad: BEGIN
-    DECLARE v_tipo         VARCHAR(20);
+    DECLARE v_tipo         VARCHAR(30);
     DECLARE v_ciclo_req    TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_errno        INT;
     DECLARE v_msg          TEXT;
@@ -55,15 +55,26 @@ proc_acad: BEGIN
     SET p_id_resultado = NULL;
     SET v_tipo = UPPER(TRIM(COALESCE(p_entidad, '')));
 
-    IF v_tipo NOT IN ('FACULTAD', 'ESCUELA', 'PLAN', 'PERIODO', 'CURSO_MALLA') THEN
+    IF v_tipo NOT IN ('FACULTAD', 'ESCUELA', 'PLAN', 'PERIODO', 'CURSO_MALLA', 'ELIMINAR_PREREQUISITO') THEN
         SET p_codigo_resp = 'ENTIDAD_INVALIDA';
-        SET p_mensaje     = 'p_entidad debe ser FACULTAD, ESCUELA, PLAN, PERIODO o CURSO_MALLA.';
+        SET p_mensaje     = 'p_entidad debe ser FACULTAD, ESCUELA, PLAN, PERIODO, CURSO_MALLA o ELIMINAR_PREREQUISITO.';
         LEAVE proc_acad;
     END IF;
 
     START TRANSACTION;
 
     IF v_tipo = 'FACULTAD' THEN
+        IF NULLIF(TRIM(p_codigo), '') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM facultades
+            WHERE codigo_facultad = TRIM(p_codigo)
+              AND id_facultad <> COALESCE(p_id_registro, 0)
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CODIGO_DUPLICADO';
+            SET p_mensaje     = CONCAT('Ya existe una facultad con el código ', TRIM(p_codigo), '.');
+            LEAVE proc_acad;
+        END IF;
+
         IF COALESCE(p_id_registro, 0) = 0 THEN
             INSERT INTO facultades (codigo_facultad, nombre, decano, activo)
             VALUES (TRIM(p_codigo), TRIM(p_nombre), NULLIF(TRIM(p_extra_texto), ''), COALESCE(p_num1, 1));
@@ -72,13 +83,24 @@ proc_acad: BEGIN
             UPDATE facultades
             SET codigo_facultad = COALESCE(NULLIF(TRIM(p_codigo), ''), codigo_facultad),
                 nombre          = COALESCE(NULLIF(TRIM(p_nombre), ''), nombre),
-                decano          = COALESCE(NULLIF(TRIM(p_extra_texto), ''), decano),
+                decano          = CASE WHEN p_extra_texto IS NULL THEN decano ELSE NULLIF(TRIM(p_extra_texto), '') END,
                 activo          = COALESCE(p_num1, activo)
             WHERE id_facultad = p_id_registro;
             SET p_id_resultado = p_id_registro;
         END IF;
 
     ELSEIF v_tipo = 'ESCUELA' THEN
+        IF NULLIF(TRIM(p_codigo), '') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM escuelas_profesionales
+            WHERE codigo_escuela = TRIM(p_codigo)
+              AND id_escuela <> COALESCE(p_id_registro, 0)
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CODIGO_DUPLICADO';
+            SET p_mensaje     = CONCAT('Ya existe una escuela con el código ', TRIM(p_codigo), '.');
+            LEAVE proc_acad;
+        END IF;
+
         IF COALESCE(p_id_registro, 0) = 0 THEN
             INSERT INTO escuelas_profesionales (id_facultad, codigo_escuela, nombre, duracion_anios, director, activo)
             VALUES (p_id_padre, TRIM(p_codigo), TRIM(p_nombre), COALESCE(p_num1, 5), NULLIF(TRIM(p_extra_texto), ''), 1);
@@ -89,12 +111,32 @@ proc_acad: BEGIN
                 codigo_escuela = COALESCE(NULLIF(TRIM(p_codigo), ''), codigo_escuela),
                 nombre         = COALESCE(NULLIF(TRIM(p_nombre), ''), nombre),
                 duracion_anios = COALESCE(p_num1, duracion_anios),
-                director       = COALESCE(NULLIF(TRIM(p_extra_texto), ''), director)
+                director       = CASE WHEN p_extra_texto IS NULL THEN director ELSE NULLIF(TRIM(p_extra_texto), '') END
             WHERE id_escuela = p_id_registro;
             SET p_id_resultado = p_id_registro;
         END IF;
 
     ELSEIF v_tipo = 'PLAN' THEN
+        IF NULLIF(TRIM(p_codigo), '') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM planes_estudio
+            WHERE codigo_plan = TRIM(p_codigo)
+              AND id_plan <> COALESCE(p_id_registro, 0)
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CODIGO_DUPLICADO';
+            SET p_mensaje     = CONCAT('Ya existe un plan de estudios con el código ', TRIM(p_codigo), '.');
+            LEAVE proc_acad;
+        END IF;
+
+        IF COALESCE(p_id_padre, 0) > 0 AND NOT EXISTS (
+            SELECT 1 FROM escuelas_profesionales WHERE id_escuela = p_id_padre
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'ESCUELA_NO_EXISTE';
+            SET p_mensaje     = 'La escuela profesional indicada no existe.';
+            LEAVE proc_acad;
+        END IF;
+
         IF COALESCE(p_id_registro, 0) = 0 THEN
             INSERT INTO planes_estudio (id_escuela, codigo_plan, nombre_plan, anio_vigencia, creditos_totales, estado)
             VALUES (p_id_padre, TRIM(p_codigo), TRIM(p_nombre), COALESCE(p_num1, YEAR(CURDATE())), COALESCE(p_num2, 210),
@@ -102,7 +144,8 @@ proc_acad: BEGIN
             SET p_id_resultado = LAST_INSERT_ID();
         ELSE
             UPDATE planes_estudio
-            SET codigo_plan      = COALESCE(NULLIF(TRIM(p_codigo), ''), codigo_plan),
+            SET id_escuela       = COALESCE(NULLIF(p_id_padre, 0), id_escuela),
+                codigo_plan      = COALESCE(NULLIF(TRIM(p_codigo), ''), codigo_plan),
                 nombre_plan      = COALESCE(NULLIF(TRIM(p_nombre), ''), nombre_plan),
                 anio_vigencia    = COALESCE(p_num1, anio_vigencia),
                 creditos_totales = COALESCE(p_num2, creditos_totales),
@@ -112,10 +155,35 @@ proc_acad: BEGIN
         END IF;
 
     ELSEIF v_tipo = 'PERIODO' THEN
+        IF NULLIF(TRIM(p_codigo), '') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM periodos_academicos
+            WHERE codigo_periodo = TRIM(p_codigo)
+              AND id_periodo <> COALESCE(p_id_registro, 0)
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CODIGO_DUPLICADO';
+            SET p_mensaje     = CONCAT('Ya existe un período académico con el código ', TRIM(p_codigo), '.');
+            LEAVE proc_acad;
+        END IF;
+
         IF p_fecha_ini IS NOT NULL AND p_fecha_fin IS NOT NULL AND p_fecha_fin <= p_fecha_ini THEN
             ROLLBACK;
             SET p_codigo_resp = 'FECHAS_INVALIDAS';
             SET p_mensaje     = 'La fecha fin del período debe ser posterior a la fecha inicio.';
+            LEAVE proc_acad;
+        END IF;
+
+        IF p_ini_mat IS NOT NULL AND p_fin_mat IS NOT NULL AND p_fin_mat <= p_ini_mat THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'FECHAS_MAT_INVALIDAS';
+            SET p_mensaje     = 'La fecha fin de matrícula debe ser posterior al inicio de matrícula.';
+            LEAVE proc_acad;
+        END IF;
+
+        IF p_ini_rec IS NOT NULL AND p_fin_rec IS NOT NULL AND p_fin_rec <= p_ini_rec THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'FECHAS_REC_INVALIDAS';
+            SET p_mensaje     = 'La fecha fin de rectificación debe ser posterior al inicio de rectificación.';
             LEAVE proc_acad;
         END IF;
 
@@ -141,6 +209,8 @@ proc_acad: BEGIN
         ELSE
             UPDATE periodos_academicos
             SET codigo_periodo       = COALESCE(NULLIF(TRIM(p_codigo), ''), codigo_periodo),
+                anio                 = COALESCE(p_num1, anio),
+                semestre             = COALESCE(p_num2, semestre),
                 fecha_inicio         = COALESCE(p_fecha_ini, fecha_inicio),
                 fecha_fin            = COALESCE(p_fecha_fin, fecha_fin),
                 inicio_matricula     = COALESCE(p_ini_mat, inicio_matricula),
@@ -152,7 +222,32 @@ proc_acad: BEGIN
             SET p_id_resultado = p_id_registro;
         END IF;
 
+    ELSEIF v_tipo = 'ELIMINAR_PREREQUISITO' THEN
+        IF COALESCE(p_id_registro, 0) = 0 OR COALESCE(p_id_curso_req, 0) = 0 THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'DATOS_INCOMPLETOS';
+            SET p_mensaje     = 'Debe indicar el curso y el prerrequisito a eliminar.';
+            LEAVE proc_acad;
+        END IF;
+
+        DELETE FROM prerrequisitos
+        WHERE id_curso = p_id_registro
+          AND id_curso_req = p_id_curso_req;
+
+        SET p_id_resultado = p_id_registro;
+
     ELSE -- CURSO_MALLA
+        IF NULLIF(TRIM(p_codigo), '') IS NOT NULL AND EXISTS (
+            SELECT 1 FROM cursos
+            WHERE codigo_curso = TRIM(p_codigo)
+              AND id_curso <> COALESCE(p_id_registro, 0)
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CODIGO_DUPLICADO';
+            SET p_mensaje     = CONCAT('Ya existe una asignatura con el código ', TRIM(p_codigo), '.');
+            LEAVE proc_acad;
+        END IF;
+
         -- p_num1 = creditos, p_num2 = horas_teoria, p_num3 = horas_practica, p_num4 = ciclo, p_extra_texto = tipo
         IF COALESCE(p_id_registro, 0) = 0 THEN
             INSERT INTO cursos (codigo_curso, nombre, creditos, horas_teoria, horas_practica, tipo, activo)

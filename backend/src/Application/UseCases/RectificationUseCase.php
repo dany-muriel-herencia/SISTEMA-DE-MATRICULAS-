@@ -22,6 +22,11 @@ final class RectificationUseCase
         return $this->repo->listarPendientes($idPeriodo);
     }
 
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool
+    {
+        return $this->repo->matriculaPerteneceAEstudiante($idMatricula, $idEstudiante);
+    }
+
     public function solicitar(
         int $idMatricula,
         string $tipoMovimiento,
@@ -29,6 +34,9 @@ final class RectificationUseCase
         ?int $idSeccionDestino
     ): SpResult {
         $tipo = strtoupper(trim($tipoMovimiento));
+        if ($tipo === 'RETIRAR') {
+            $tipo = 'RETIRO';
+        }
 
         // Normaliza NULL explícito según movimiento (evita enviar 0 en AGREGAR/RETIRO)
         $origen = ($tipo === 'AGREGAR' || ($idSeccionOrigen !== null && $idSeccionOrigen <= 0))

@@ -27,8 +27,11 @@ CREATE PROCEDURE sp_guardar_estudiante_ficha(
     IN  p_grupo_sanguineo VARCHAR(5),
     IN  p_peso_kg         DECIMAL(5,2),
     IN  p_talla_m         DECIMAL(3,2),
-    IN  p_alergias        TEXT,
-    IN  p_apto_medico     TINYINT(1),
+    IN  p_alergias                    TEXT,
+    IN  p_antecedentes_medicos        TEXT,
+    IN  p_contacto_emergencia_nombre  VARCHAR(100),
+    IN  p_contacto_emergencia_telefono VARCHAR(20),
+    IN  p_apto_medico                 TINYINT(1),
     IN  p_fecha_examen    DATE,
     IN  p_id_admin        INT UNSIGNED,
     OUT p_id_resultado    INT UNSIGNED,
@@ -128,13 +131,18 @@ proc_est: BEGIN
         SET p_codigo_univ  = v_cod_univ;
 
         INSERT INTO ficha_medica (
-            id_estudiante, grupo_sanguineo, peso_kg, talla_m, alergias, apto_medico, fecha_examen
+            id_estudiante, grupo_sanguineo, peso_kg, talla_m, alergias,
+            antecedentes_medicos, contacto_emergencia_nombre, contacto_emergencia_telefono,
+            apto_medico, fecha_examen
         ) VALUES (
             p_id_resultado,
             NULLIF(TRIM(p_grupo_sanguineo), ''),
             p_peso_kg,
             p_talla_m,
             NULLIF(TRIM(p_alergias), ''),
+            NULLIF(TRIM(p_antecedentes_medicos), ''),
+            NULLIF(TRIM(p_contacto_emergencia_nombre), ''),
+            NULLIF(TRIM(p_contacto_emergencia_telefono), ''),
             COALESCE(p_apto_medico, 0),
             COALESCE(p_fecha_examen, CURDATE())
         );
@@ -171,6 +179,22 @@ proc_est: BEGIN
             LEAVE proc_est;
         END IF;
 
+        IF NULLIF(TRIM(p_dni), '') IS NOT NULL THEN
+            IF CHAR_LENGTH(TRIM(p_dni)) <> 8 THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DNI_INVALIDO';
+                SET p_mensaje     = 'El DNI debe contener exactamente 8 dígitos.';
+                LEAVE proc_est;
+            END IF;
+
+            IF EXISTS (SELECT 1 FROM usuarios WHERE dni = TRIM(p_dni) AND id_usuario <> v_id_usuario) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'DNI_DUPLICADO';
+                SET p_mensaje     = 'El DNI ya pertenece a otra cuenta.';
+                LEAVE proc_est;
+            END IF;
+        END IF;
+
         IF COALESCE(p_id_escuela, 0) > 0 AND COALESCE(p_id_plan, 0) > 0 THEN
             SELECT COUNT(*) INTO v_plan_ok
             FROM planes_estudio
@@ -188,6 +212,7 @@ proc_est: BEGIN
         SET email_institucional = COALESCE(NULLIF(TRIM(p_email), ''), email_institucional),
             nombres             = COALESCE(NULLIF(TRIM(p_nombres), ''), nombres),
             apellidos           = COALESCE(NULLIF(TRIM(p_apellidos), ''), apellidos),
+            dni                 = COALESCE(NULLIF(TRIM(p_dni), ''), dni),
             password_hash       = COALESCE(NULLIF(TRIM(p_password_hash), ''), password_hash)
         WHERE id_usuario = v_id_usuario;
 
@@ -200,22 +225,30 @@ proc_est: BEGIN
 
         IF EXISTS (SELECT 1 FROM ficha_medica WHERE id_estudiante = p_id_estudiante) THEN
             UPDATE ficha_medica
-            SET grupo_sanguineo = COALESCE(NULLIF(TRIM(p_grupo_sanguineo), ''), grupo_sanguineo),
-                peso_kg         = COALESCE(p_peso_kg, peso_kg),
-                talla_m         = COALESCE(p_talla_m, talla_m),
-                alergias        = COALESCE(NULLIF(TRIM(p_alergias), ''), alergias),
-                apto_medico     = COALESCE(p_apto_medico, apto_medico),
-                fecha_examen    = COALESCE(p_fecha_examen, fecha_examen)
+            SET grupo_sanguineo                = COALESCE(NULLIF(TRIM(p_grupo_sanguineo), ''), grupo_sanguineo),
+                peso_kg                        = COALESCE(p_peso_kg, peso_kg),
+                talla_m                        = COALESCE(p_talla_m, talla_m),
+                alergias                       = CASE WHEN p_alergias IS NULL THEN alergias ELSE NULLIF(TRIM(p_alergias), '') END,
+                antecedentes_medicos           = CASE WHEN p_antecedentes_medicos IS NULL THEN antecedentes_medicos ELSE NULLIF(TRIM(p_antecedentes_medicos), '') END,
+                contacto_emergencia_nombre     = CASE WHEN p_contacto_emergencia_nombre IS NULL THEN contacto_emergencia_nombre ELSE NULLIF(TRIM(p_contacto_emergencia_nombre), '') END,
+                contacto_emergencia_telefono   = CASE WHEN p_contacto_emergencia_telefono IS NULL THEN contacto_emergencia_telefono ELSE NULLIF(TRIM(p_contacto_emergencia_telefono), '') END,
+                apto_medico                    = COALESCE(p_apto_medico, apto_medico),
+                fecha_examen                   = COALESCE(p_fecha_examen, fecha_examen)
             WHERE id_estudiante = p_id_estudiante;
         ELSE
             INSERT INTO ficha_medica (
-                id_estudiante, grupo_sanguineo, peso_kg, talla_m, alergias, apto_medico, fecha_examen
+                id_estudiante, grupo_sanguineo, peso_kg, talla_m, alergias,
+                antecedentes_medicos, contacto_emergencia_nombre, contacto_emergencia_telefono,
+                apto_medico, fecha_examen
             ) VALUES (
                 p_id_estudiante,
                 NULLIF(TRIM(p_grupo_sanguineo), ''),
                 p_peso_kg,
                 p_talla_m,
                 NULLIF(TRIM(p_alergias), ''),
+                NULLIF(TRIM(p_antecedentes_medicos), ''),
+                NULLIF(TRIM(p_contacto_emergencia_nombre), ''),
+                NULLIF(TRIM(p_contacto_emergencia_telefono), ''),
                 COALESCE(p_apto_medico, 0),
                 COALESCE(p_fecha_examen, CURDATE())
             );
@@ -238,5 +271,5 @@ END proc_est$$
 DELIMITER ;
 
 -- Prueba rápida (Seed v4.0 - actualizar ficha médica del Est 7):
--- CALL sp_guardar_estudiante_ficha(7, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'O-', 64.00, 1.66, 'Ninguna', 1, CURDATE(), 1, @id_r, @cod_u, @cod, @msg);
+-- CALL sp_guardar_estudiante_ficha(7, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 'O-', 64.00, 1.66, 'Ninguna', NULL, NULL, NULL, 1, CURDATE(), 1, @id_r, @cod_u, @cod, @msg);
 -- SELECT @id_r, @cod_u, @cod, @msg;

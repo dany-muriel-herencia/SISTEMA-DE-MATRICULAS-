@@ -9,7 +9,7 @@ namespace App\Domain\Repositories;
  */
 interface AcademicRepositoryInterface
 {
-    public function listarFacultadesYEscuelas(): array;
+    public function listarFacultadesYEscuelas(bool $incluirInactivas = false): array;
 
     public function listarPlanes(?int $idEscuela = null): array;
 

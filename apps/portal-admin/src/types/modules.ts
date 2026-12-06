@@ -133,6 +133,7 @@ export interface FacultadEscuelaRow {
   codigo_facultad: string;
   facultad: string;
   decano?: string | null;
+  activo?: number;
   id_escuela?: number | null;
   codigo_escuela?: string | null;
   escuela?: string | null;
@@ -149,6 +150,7 @@ export interface PlanEstudioRow {
   anio_vigencia: number;
   creditos_totales: number;
   estado: 'VIGENTE' | 'EN_EXTINCION' | 'INACTIVO';
+  total_cursos?: number;
 }
 
 export interface MallaCursoRow {
@@ -188,6 +190,7 @@ export interface AulaRow {
   id_aula: number;
   id_facultad: number;
   codigo_facultad: string;
+  facultad?: string;
   codigo_aula: string;
   nombre: string;
   tipo: 'TEORIA' | 'LABORATORIO' | 'VIRTUAL';
@@ -223,6 +226,13 @@ export interface SeccionVacanteRow {
   tipo_aula: string;
   aforo_maximo: number;
   codigo_facultad: string;
+  id_facultad?: number | null;
+  facultad?: string | null;
+  id_escuela?: number | null;
+  codigo_escuela?: string | null;
+  escuela?: string | null;
+  id_plan?: number | null;
+  codigo_plan?: string | null;
   id_docente: number;
   docente: string;
   horario_semanal: string;
@@ -247,6 +257,14 @@ export interface BloqueHorarioRow {
   creditos: number;
   tipo_curso: string;
   ciclo: number;
+  id_facultad?: number | null;
+  codigo_facultad?: string | null;
+  facultad?: string | null;
+  id_escuela?: number | null;
+  codigo_escuela?: string | null;
+  escuela?: string | null;
+  id_plan?: number | null;
+  codigo_plan?: string | null;
   codigo_seccion: string;
   turno: string;
   id_aula: number;

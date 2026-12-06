@@ -105,25 +105,7 @@ proc_mat: BEGIN
 
     START TRANSACTION;
 
-    -- 1) Control de turno en cola (solo cuando el estudiante actúa sin administrador)
-    SELECT estado_cola INTO v_estado_cola
-    FROM cola_matricula
-    WHERE id_estudiante = p_id_estudiante AND id_periodo = p_id_periodo
-    FOR UPDATE;
-
-    IF p_id_admin IS NULL THEN
-        IF v_estado_cola IS NULL THEN
-            ROLLBACK;
-            SET p_codigo_resp = 'NO_EN_COLA';
-            SET p_mensaje     = 'El estudiante no ingresó a la cola de matrícula.';
-            LEAVE proc_mat;
-        ELSEIF v_estado_cola <> 'EN_TURNO' THEN
-            ROLLBACK;
-            SET p_codigo_resp = 'SIN_TURNO';
-            SET p_mensaje     = CONCAT('Aún no es su turno. Estado en cola: ', v_estado_cola, '.');
-            LEAVE proc_mat;
-        END IF;
-    END IF;
+    -- 1) Matrícula directa con bloqueo transaccional FOR UPDATE (sin exigir turno previo en cola_matricula)
 
     -- 2) Período, alumno hábil y no duplicidad
     SELECT COUNT(*), COALESCE(MAX(codigo_periodo), '')
@@ -270,6 +252,27 @@ proc_mat: BEGIN
             SET p_id_matricula = NULL;
             SET p_codigo_resp  = 'CURSO_DUPLICADO';
             SET p_mensaje      = CONCAT('Curso duplicado en secciones seleccionadas (sección ', v_id_seccion, ').');
+            LEAVE proc_mat;
+        END IF;
+
+        IF EXISTS (
+            SELECT 1
+            FROM detalle_matricula dm
+            INNER JOIN matriculas mat       ON mat.id_matricula = dm.id_matricula
+            INNER JOIN secciones sec        ON sec.id_seccion = dm.id_seccion
+            INNER JOIN periodos_academicos pa ON pa.id_periodo = mat.id_periodo
+            WHERE mat.id_estudiante = p_id_estudiante
+              AND sec.id_curso      = v_id_curso
+              AND mat.estado       <> 'ANULADA'
+              AND (
+                    (dm.estado = 'INSCRITO' AND dm.nota_final IS NOT NULL AND dm.nota_final >= 10.50 AND pa.estado = 'CERRADO')
+                    OR dm.estado = 'CONVALIDADO'
+                  )
+        ) THEN
+            ROLLBACK;
+            SET p_id_matricula = NULL;
+            SET p_codigo_resp  = 'CURSO_YA_APROBADO';
+            SET p_mensaje      = CONCAT('El curso de la sección ', v_id_seccion, ' ya fue aprobado previamente.');
             LEAVE proc_mat;
         END IF;
 

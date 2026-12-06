@@ -35,6 +35,18 @@ final class MySQLRectificationRepository implements RectificationRepositoryInter
         return $stmt ? $stmt->fetchAll(PDO::FETCH_ASSOC) : [];
     }
 
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT 1 FROM matriculas WHERE id_matricula = :id_mat AND id_estudiante = :id_est LIMIT 1'
+        );
+        $stmt->execute([
+            ':id_mat' => $idMatricula,
+            ':id_est' => $idEstudiante,
+        ]);
+        return (bool)$stmt->fetchColumn();
+    }
+
     public function solicitar(
         int $idMatricula,
         string $tipoMovimiento,

@@ -259,7 +259,7 @@ export const RectificacionesView: React.FC = () => {
   };
 
   const executeSolicitarMovimiento = async (payload: {
-    tipoMovimiento: 'AGREGAR' | 'RETIRAR' | 'CAMBIO_SECCION';
+    tipoMovimiento: 'AGREGAR' | 'RETIRO' | 'CAMBIO_SECCION';
     idSeccionOrigen?: number | null;
     idSeccionDestino?: number | null;
   }) => {
@@ -327,7 +327,7 @@ export const RectificacionesView: React.FC = () => {
     setSubmittingAction(true);
     try {
       const { data } = await api.post<ApiResponse<unknown>>('/schedules/secciones/guardar', {
-        modo: 'AMPLIAR_VACANTES',
+        accion: 'AMPLIAR_VACANTES',
         idSeccion: liberarModal.oferta.id_seccion,
         vacantesExtra: extraNum,
       });
@@ -939,7 +939,7 @@ export const RectificacionesView: React.FC = () => {
                                             disabled={submittingAction}
                                             onClick={() =>
                                               executeSolicitarMovimiento({
-                                                tipoMovimiento: 'RETIRAR',
+                                                tipoMovimiento: 'RETIRO',
                                                 idSeccionOrigen: c.id_seccion,
                                               })
                                             }

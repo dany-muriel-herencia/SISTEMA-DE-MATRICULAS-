@@ -17,9 +17,9 @@ final class AcademicUseCase
     ) {
     }
 
-    public function listarFacultades(): array
+    public function listarFacultades(bool $incluirInactivas = false): array
     {
-        return $this->repo->listarFacultadesYEscuelas();
+        return $this->repo->listarFacultadesYEscuelas($incluirInactivas);
     }
 
     public function listarPlanes(?int $idEscuela = null): array
@@ -60,7 +60,7 @@ final class AcademicUseCase
             'idPadre' => isset($body['idPadre']) ? (int)$body['idPadre'] : null,
             'codigo' => isset($body['codigo']) ? (string)$body['codigo'] : null,
             'nombre' => isset($body['nombre']) ? (string)$body['nombre'] : null,
-            'extraTexto' => isset($body['extraTexto']) ? (string)$body['extraTexto'] : null,
+            'extraTexto' => array_key_exists('extraTexto', $body) && $body['extraTexto'] !== null ? (string)$body['extraTexto'] : null,
             'num1' => isset($body['num1']) ? (int)$body['num1'] : null,
             'num2' => isset($body['num2']) ? (int)$body['num2'] : null,
             'num3' => isset($body['num3']) ? (int)$body['num3'] : null,
@@ -76,13 +76,17 @@ final class AcademicUseCase
 
         switch ($entidad) {
             case 'FACULTAD':
-                $mapped['extraTexto'] ??= isset($body['decano']) ? (string)$body['decano'] : null;
+                if ($mapped['extraTexto'] === null && array_key_exists('decano', $body) && $body['decano'] !== null) {
+                    $mapped['extraTexto'] = (string)$body['decano'];
+                }
                 $mapped['num1'] ??= isset($body['activo']) ? (int)$body['activo'] : null;
                 break;
             case 'ESCUELA':
                 $mapped['idPadre'] ??= isset($body['idFacultad']) ? (int)$body['idFacultad'] : null;
                 $mapped['num1'] ??= isset($body['duracionAnios']) ? (int)$body['duracionAnios'] : null;
-                $mapped['extraTexto'] ??= isset($body['director']) ? (string)$body['director'] : null;
+                if ($mapped['extraTexto'] === null && array_key_exists('director', $body) && $body['director'] !== null) {
+                    $mapped['extraTexto'] = (string)$body['director'];
+                }
                 break;
             case 'PLAN':
                 $mapped['idPadre'] ??= isset($body['idEscuela']) ? (int)$body['idEscuela'] : null;

@@ -1,25 +1,24 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   CreditCard,
-  AlertTriangle,
   FileCheck2,
-  Hourglass,
   Loader2,
-  Plus,
+  PanelLeftClose,
+  PanelLeftOpen,
   Printer,
-  QrCode,
   RefreshCw,
-  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
   Users,
   Wallet,
-  XCircle,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { useAuthStore } from '../../store/authStore';
@@ -34,9 +33,8 @@ import type {
   MatriculaConsultaResponse,
   OfertaCursoRow,
   OfertaEstudianteResponse,
-  PosicionCola,
 } from '../../types/enrollment';
-import { Badge, type BadgeColor } from '../../components/ui/Badge';
+import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 import { QrVisual } from '../../components/ui/QrVisual';
 import { EscudoUNJBG } from '../../components/ui/EscudoUNJBG';
@@ -47,6 +45,17 @@ interface PeriodoActivo {
   anio?: number;
   semestre?: number;
   estado: string;
+}
+
+interface GroupedCourse {
+  id_curso: number;
+  codigo_curso: string;
+  curso: string;
+  creditos: number;
+  ciclo: number;
+  tipo: 'OBLIGATORIO' | 'ELECTIVO';
+  veces_desaprobado: number;
+  secciones: OfertaCursoRow[];
 }
 
 const DIAS_SEMANA: BloqueHorarioRow['dia_semana'][] = [
@@ -67,6 +76,25 @@ const DIA_LABEL: Record<string, string> = {
   SABADO: 'Sábado',
 };
 
+const TURNO_LABEL: Record<string, string> = {
+  MANANA: 'MAÑANA',
+  TARDE: 'TARDE',
+  NOCHE: 'NOCHE',
+};
+
+const START_HOUR = 7;
+const END_HOUR = 22;
+const HOUR_HEIGHT = 44;
+const HOURS_LIST = Array.from({ length: END_HOUR - START_HOUR + 1 }, (_, i) => START_HOUR + i);
+
+const BLOCK_STYLES = [
+  'bg-[#0A2540] border-l-[#D4AF37] text-white',
+  'bg-[#133B66] border-l-amber-300 text-white',
+  'bg-[#0F4C81] border-l-[#D4AF37] text-white',
+  'bg-[#1B365D] border-l-emerald-300 text-white',
+  'bg-[#162D4C] border-l-amber-400 text-white',
+];
+
 function hhmm(t: string): string {
   return (t || '').slice(0, 5);
 }
@@ -76,16 +104,15 @@ function toMinutes(t: string): number {
   return (parts[0] || 0) * 60 + (parts[1] || 0);
 }
 
+function formatHourLabel(hour: number): string {
+  if (hour === 12) return '12pm';
+  if (hour > 12) return `${hour - 12}pm`;
+  return `${hour}am`;
+}
+
 function formatCurrency(val: number | string | null | undefined): string {
   const n = Number(val ?? 0);
   return `S/ ${n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-}
-
-function estadoColaBadge(estado: string): BadgeColor {
-  if (estado === 'EN_TURNO') return 'emerald';
-  if (estado === 'EN_ESPERA') return 'amber';
-  if (estado === 'FINALIZADO') return 'blue';
-  return 'rose';
 }
 
 export const StudentHomePage: React.FC = () => {
@@ -95,6 +122,10 @@ export const StudentHomePage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [actionBusy, setActionBusy] = useState(false);
 
+  // Barra lateral retraíble izquierda y acordeón de cursos
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [expandedCourseIds, setExpandedCourseIds] = useState<number[]>([]);
+
   // Datos principales del estudiante
   const [periodo, setPeriodo] = useState<PeriodoActivo | null>(null);
   const [ofertaData, setOfertaData] = useState<OfertaEstudianteResponse | null>(null);
@@ -102,15 +133,10 @@ export const StudentHomePage: React.FC = () => {
   const [bloquesPeriodo, setBloquesPeriodo] = useState<BloqueHorarioRow[]>([]);
   const [deudas, setDeudas] = useState<DeudaEstudianteRow[]>([]);
   const [comprobantes, setComprobantes] = useState<ComprobanteRow[]>([]);
-  const [colaPos, setColaPos] = useState<PosicionCola | null>(null);
   const [listaEspera, setListaEspera] = useState<ListaEsperaRow[]>([]);
 
-  // Borrador local cuando el estudiante aún no tiene cabecera de matrícula en el periodo
+  // Borrador local cuando aún no se confirma la matrícula en el periodo
   const [draftSectionIds, setDraftSectionIds] = useState<number[]>([]);
-
-  // Filtros de oferta
-  const [searchOferta, setSearchOferta] = useState('');
-  const [cicloFilter, setCicloFilter] = useState<string>('ALL');
 
   // Modal Constancia Oficial QR
   const [constanciaOpen, setConstanciaOpen] = useState(false);
@@ -135,7 +161,7 @@ export const StudentHomePage: React.FC = () => {
         return;
       }
 
-      const [ofRes, matRes, blqRes, deuRes, compRes, colaRes] = await Promise.all([
+      const [ofRes, matRes, blqRes, deuRes, compRes] = await Promise.all([
         api.get<ApiResponse<OfertaEstudianteResponse>>(
           `/enrollment/oferta/${idEstudiante}/${per.id_periodo}`
         ),
@@ -145,9 +171,6 @@ export const StudentHomePage: React.FC = () => {
         api.get<ApiResponse<BloqueHorarioRow[]>>(`/schedules/bloques/${per.id_periodo}`),
         api.get<ApiResponse<DeudaEstudianteRow[]>>(`/finance/deudas/${idEstudiante}`),
         api.get<ApiResponse<ComprobanteRow[]>>(`/finance/comprobantes/${idEstudiante}`),
-        api.get<ApiResponse<PosicionCola | null>>(
-          `/enrollment/cola/posicion/${idEstudiante}/${per.id_periodo}`
-        ),
       ]);
 
       setOfertaData(ofRes.data.data ?? null);
@@ -156,7 +179,6 @@ export const StudentHomePage: React.FC = () => {
       setBloquesPeriodo(blqRes.data.data ?? []);
       setDeudas(deuRes.data.data ?? []);
       setComprobantes(compRes.data.data ?? []);
-      setColaPos(colaRes.data.data ?? null);
 
       const idMatricula = mat?.cabecera?.id_matricula ?? ofRes.data.data?.estudiante?.id_matricula;
       if (idMatricula) {
@@ -185,16 +207,23 @@ export const StudentHomePage: React.FC = () => {
   const isConfirmed = cabecera?.estado_matricula === 'CONFIRMADA';
   const creditosPermitidos = Number(studentInfo?.creditos_permitidos ?? 22);
 
-  // Cursos activos (sea de matrícula persistida o del borrador previo)
+  // Mapa rápido id_seccion -> OfertaCursoRow
+  const ofertaBySeccion = useMemo(() => {
+    const map = new Map<number, OfertaCursoRow>();
+    (ofertaData?.oferta ?? []).forEach((o) => map.set(o.id_seccion, o));
+    return map;
+  }, [ofertaData]);
+
+  // Cursos activos (matrícula existente o borrador local)
   const enrolledCourses = useMemo(
     () => (matriculaData?.cursos ?? []).filter((c) => c.estado_curso !== 'RETIRADO'),
     [matriculaData]
   );
 
-  const draftCourses = useMemo(() => {
-    const oferta = ofertaData?.oferta ?? [];
-    return oferta.filter((o) => draftSectionIds.includes(o.id_seccion));
-  }, [ofertaData, draftSectionIds]);
+  const draftCourses = useMemo(
+    () => (ofertaData?.oferta ?? []).filter((o) => draftSectionIds.includes(o.id_seccion)),
+    [ofertaData, draftSectionIds]
+  );
 
   const activeSectionIds = useMemo(() => {
     if (idMatricula) {
@@ -210,21 +239,65 @@ export const StudentHomePage: React.FC = () => {
     return draftCourses.reduce((acc, o) => acc + Number(o.creditos), 0);
   }, [idMatricula, enrolledCourses, draftCourses]);
 
-  // Bloques horarios actualmente seleccionados/inscritos
+  // Agrupación de cursos disponibles (excluye aprobados y no habilitados por prerrequisitos)
+  const groupedCourses = useMemo<GroupedCourse[]>(() => {
+    const map = new Map<number, GroupedCourse>();
+    (ofertaData?.oferta ?? []).forEach((o) => {
+      if (Number(o.ya_aprobado ?? 0) === 1) return;
+      if (Number(o.cumple_prerrequisitos) !== 1) return;
+
+      let group = map.get(o.id_curso);
+      if (!group) {
+        group = {
+          id_curso: o.id_curso,
+          codigo_curso: o.codigo_curso,
+          curso: o.curso,
+          creditos: Number(o.creditos),
+          ciclo: Number(o.ciclo),
+          tipo: o.tipo,
+          veces_desaprobado: Number(o.veces_desaprobado ?? 0),
+          secciones: [],
+        };
+        map.set(o.id_curso, group);
+      }
+      group.secciones.push(o);
+    });
+
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.ciclo !== b.ciclo) return a.ciclo - b.ciclo;
+      return a.codigo_curso.localeCompare(b.codigo_curso);
+    });
+  }, [ofertaData]);
+
+  // Bloques horarios activos para la grilla semanal
   const activeScheduleBlocks = useMemo(
     () => bloquesPeriodo.filter((b) => activeSectionIds.has(b.id_seccion)),
     [bloquesPeriodo, activeSectionIds]
   );
 
-  // Detector local de cruce horario para cualquier sección candidata
+  // Mapa de estilo de color consistente por curso en el calendario
+  const courseColorMap = useMemo(() => {
+    const map = new Map<number, string>();
+    let idx = 0;
+    activeScheduleBlocks.forEach((b) => {
+      if (!map.has(b.id_curso)) {
+        map.set(b.id_curso, BLOCK_STYLES[idx % BLOCK_STYLES.length]);
+        idx++;
+      }
+    });
+    return map;
+  }, [activeScheduleBlocks]);
+
+  // Detector de cruce horario (ignora otra sección del mismo curso que sería reemplazada)
   const detectScheduleConflict = useCallback(
-    (candidateSectionId: number): string | null => {
+    (candidateSectionId: number, excludeCourseId?: number): string | null => {
       const candBlocks = bloquesPeriodo.filter((b) => b.id_seccion === candidateSectionId);
       for (const cb of candBlocks) {
         const cStart = toMinutes(cb.hora_inicio);
         const cEnd = toMinutes(cb.hora_fin);
         for (const ab of activeScheduleBlocks) {
           if (ab.id_seccion === candidateSectionId) continue;
+          if (excludeCourseId && ab.id_curso === excludeCourseId) continue;
           if (ab.dia_semana !== cb.dia_semana) continue;
           const aStart = toMinutes(ab.hora_inicio);
           const aEnd = toMinutes(ab.hora_fin);
@@ -238,101 +311,87 @@ export const StudentHomePage: React.FC = () => {
     [bloquesPeriodo, activeScheduleBlocks]
   );
 
-  // Ciclos disponibles en la oferta
-  const availableCiclos = useMemo(() => {
-    const set = new Set<number>();
-    (ofertaData?.oferta ?? []).forEach((o) => set.add(o.ciclo));
-    return Array.from(set).sort((a, b) => a - b);
-  }, [ofertaData]);
-
-  const filteredOferta = useMemo(() => {
-    const list = ofertaData?.oferta ?? [];
-    const q = searchOferta.trim().toLowerCase();
-    return list.filter((o) => {
-      if (cicloFilter !== 'ALL' && o.ciclo !== Number(cicloFilter)) return false;
-      if (!q) return true;
-      return (
-        o.codigo_curso.toLowerCase().includes(q) ||
-        o.curso.toLowerCase().includes(q) ||
-        o.docente.toLowerCase().includes(q)
-      );
-    });
-  }, [ofertaData, searchOferta, cicloFilter]);
-
   // Totales financieros (solo lectura)
   const finanzasResumen = useMemo(() => {
     const pendiente = deudas.reduce((acc, d) => acc + Number(d.saldo_pendiente), 0);
     const pagado = comprobantes.reduce((acc, c) => acc + Number(c.monto_total), 0);
-    const vencidas = deudas.filter((d) => d.estado === 'VENCIDO').length;
-    return { pendiente, pagado, vencidas };
+    return { pendiente, pagado };
   }, [deudas, comprobantes]);
 
-  // Acciones de Cola 1
-  const handleIngresarCola = async () => {
-    if (!periodo?.id_periodo) return;
-    setActionBusy(true);
-    try {
-      const { data } = await api.post<ApiResponse<PosicionCola>>('/enrollment/cola/ingresar', {
-        idPeriodo: periodo.id_periodo,
-      });
-      showToast(data.message || 'Ingresaste a la cola virtual de matrícula.', 'success');
-      await loadAll();
-    } catch (err) {
-      showToast(extractApiError(err, 'No se pudo ingresar a la cola virtual.'), 'error');
-    } finally {
-      setActionBusy(false);
-    }
+  const toggleCourseAccordion = (idCurso: number) => {
+    setExpandedCourseIds((prev) =>
+      prev.includes(idCurso) ? prev.filter((id) => id !== idCurso) : [...prev, idCurso]
+    );
   };
 
-  // Inscribir o agregar al borrador
-  const handleAddCourse = async (o: OfertaCursoRow) => {
+  // Seleccionar un turno / sección para un curso
+  const handleSelectSection = async (sec: OfertaCursoRow) => {
     if (isConfirmed) {
-      showToast('Tu matrícula ya está confirmada.', 'info');
+      showToast('Tu matrícula ya fue confirmada.', 'info');
       return;
     }
-    if (Number(o.cumple_prerrequisitos) !== 1) {
-      showToast('No cumples con los prerrequisitos de esta asignatura.', 'warning');
+    if (activeSectionIds.has(sec.id_seccion)) {
       return;
     }
-    const cruce = detectScheduleConflict(o.id_seccion);
+    if (Number(sec.vacantes_libres) <= 0) {
+      showToast('Esta sección no cuenta con vacantes libres.', 'warning');
+      return;
+    }
+
+    const cruce = detectScheduleConflict(sec.id_seccion, sec.id_curso);
     if (cruce) {
-      showToast(`Existe cruce de horario con ${cruce}.`, 'warning');
+      showToast(`Existe cruce horario con ${cruce}.`, 'warning');
       return;
     }
-    if (currentCredits + Number(o.creditos) > creditosPermitidos) {
-      showToast(
-        `Excedes tu límite máximo de ${creditosPermitidos} créditos permitidos.`,
-        'warning'
-      );
+
+    // Buscar si ya había otra sección seleccionada del mismo curso para reemplazarla
+    const existingSameCourseSec = idMatricula
+      ? enrolledCourses.find((c) => {
+          const of = ofertaBySeccion.get(c.id_seccion);
+          return of ? of.id_curso === sec.id_curso : c.codigo_curso === sec.codigo_curso;
+        })?.id_seccion
+      : draftCourses.find((d) => d.id_curso === sec.id_curso)?.id_seccion;
+
+    if (!existingSameCourseSec && currentCredits + Number(sec.creditos) > creditosPermitidos) {
+      showToast(`Excedes el límite máximo de ${creditosPermitidos} créditos.`, 'warning');
       return;
     }
 
     if (!idMatricula) {
-      if (draftCourses.some((d) => d.id_curso === o.id_curso)) {
-        showToast('Ya seleccionaste otra sección de este mismo curso en tu borrador.', 'warning');
-        return;
-      }
-      setDraftSectionIds((prev) => [...prev, o.id_seccion]);
-      showToast(`${o.codigo_curso} agregado a tu horario preliminar.`, 'success');
+      setDraftSectionIds((prev) => [
+        ...prev.filter((id) => id !== existingSameCourseSec),
+        sec.id_seccion,
+      ]);
+      showToast(
+        `${sec.codigo_curso} (${TURNO_LABEL[sec.turno] ?? sec.turno} · Sec. ${sec.codigo_seccion}) agregado al horario.`,
+        'success'
+      );
       return;
     }
 
     setActionBusy(true);
     try {
+      if (existingSameCourseSec) {
+        await api.post('/enrollment/curso/retirar', {
+          idMatricula,
+          idSeccion: existingSameCourseSec,
+          motivo: 'Cambio de turno antes de confirmación',
+        });
+      }
       const { data } = await api.post<ApiResponse<unknown>>('/enrollment/curso/inscribir', {
         idMatricula,
-        idSeccion: o.id_seccion,
+        idSeccion: sec.id_seccion,
       });
-      showToast(data.message || `${o.codigo_curso} inscrito correctamente.`, 'success');
+      showToast(data.message || `${sec.codigo_curso} actualizado correctamente.`, 'success');
       await loadAll();
     } catch (err) {
-      showToast(extractApiError(err, 'No se pudo inscribir el curso.'), 'error');
+      showToast(extractApiError(err, 'No se pudo seleccionar la sección.'), 'error');
     } finally {
       setActionBusy(false);
     }
   };
 
-  // Retirar curso
+  // Eliminar curso del kárdex inferior
   const handleRemoveCourse = async (idSeccion: number) => {
     if (!idMatricula) {
       setDraftSectionIds((prev) => prev.filter((id) => id !== idSeccion));
@@ -344,9 +403,9 @@ export const StudentHomePage: React.FC = () => {
       const { data } = await api.post<ApiResponse<unknown>>('/enrollment/curso/retirar', {
         idMatricula,
         idSeccion,
-        motivo: 'Retiro ejecutado desde Portal del Estudiante antes de confirmación',
+        motivo: 'Eliminado por el estudiante antes de confirmar matrícula',
       });
-      showToast(data.message || 'Curso retirado de tu ficha.', 'success');
+      showToast(data.message || 'Curso retirado del horario.', 'success');
       await loadAll();
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo retirar el curso.'), 'error');
@@ -355,13 +414,10 @@ export const StudentHomePage: React.FC = () => {
     }
   };
 
-  // Lista de Espera Cola 2
+  // Lista de Espera Cola 2 (cuando matrícula está PENDIENTE y sección sin vacantes)
   const handleInscribirEspera = async (o: OfertaCursoRow) => {
     if (!idMatricula) {
-      showToast(
-        'Primero registra tu matrícula inicial con al menos un curso disponible para habilitar la Lista de Espera.',
-        'warning'
-      );
+      showToast('Para usar lista de espera, primero confirma o inicia una matrícula pendiente.', 'info');
       return;
     }
     setActionBusy(true);
@@ -387,7 +443,7 @@ export const StudentHomePage: React.FC = () => {
         idMatricula,
         idSeccion,
       });
-      showToast(data.message || 'Solicitud de lista de espera cancelada.', 'info');
+      showToast(data.message || 'Solicitud en lista de espera cancelada.', 'info');
       await loadAll();
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo cancelar la lista de espera.'), 'error');
@@ -396,7 +452,7 @@ export const StudentHomePage: React.FC = () => {
     }
   };
 
-  // Cargar y abrir Constancia QR
+  // Cargar y abrir Constancia Oficial QR
   const openConstanciaModal = async (targetIdMatricula: number) => {
     setConstanciaOpen(true);
     setLoadingConstancia(true);
@@ -406,15 +462,15 @@ export const StudentHomePage: React.FC = () => {
       );
       setConstanciaData(data.data ?? null);
     } catch (err) {
-      showToast(extractApiError(err, 'No se pudo generar la constancia oficial QR.'), 'error');
+      showToast(extractApiError(err, 'No se pudo generar la ficha de matrícula QR.'), 'error');
       setConstanciaOpen(false);
     } finally {
       setLoadingConstancia(false);
     }
   };
 
-  // CTA Principal Dorado: Registrar Matrícula Completa o Confirmar
-  const handlePrimaryCta = async () => {
+  // CTA Principal: Confirmar Matrícula (transacción atómica directa FOR UPDATE + UPDATE) o Imprimir
+  const handleConfirmOrPrint = async () => {
     if (!periodo?.id_periodo || !idEstudiante) return;
 
     if (isConfirmed && idMatricula) {
@@ -424,7 +480,7 @@ export const StudentHomePage: React.FC = () => {
 
     if (!idMatricula) {
       if (draftSectionIds.length === 0) {
-        showToast('Selecciona al menos una asignatura disponible de la oferta.', 'warning');
+        showToast('Selecciona al menos un curso en la barra izquierda para confirmar tu matrícula.', 'warning');
         return;
       }
       setActionBusy(true);
@@ -437,11 +493,15 @@ export const StudentHomePage: React.FC = () => {
             secciones: draftSectionIds,
           }
         );
-        showToast(data.message || 'Matrícula registrada correctamente.', 'success');
+        const createdId = Number(data.data?.idMatricula ?? data.data?.id_matricula ?? 0);
+        showToast(data.message || 'Matrícula confirmada exitosamente.', 'success');
         setDraftSectionIds([]);
         await loadAll();
+        if (createdId > 0) {
+          await openConstanciaModal(createdId);
+        }
       } catch (err) {
-        showToast(extractApiError(err, 'No se pudo registrar tu matrícula.'), 'error');
+        showToast(extractApiError(err, 'No se pudo confirmar tu matrícula.'), 'error');
       } finally {
         setActionBusy(false);
       }
@@ -458,7 +518,7 @@ export const StudentHomePage: React.FC = () => {
       const { data } = await api.post<ApiResponse<unknown>>('/enrollment/confirmar', {
         idMatricula,
       });
-      showToast(data.message || '¡Matrícula confirmada oficialmente!', 'success');
+      showToast(data.message || 'Matrícula confirmada oficialmente.', 'success');
       await loadAll();
       await openConstanciaModal(idMatricula);
     } catch (err) {
@@ -470,417 +530,715 @@ export const StudentHomePage: React.FC = () => {
 
   if (!idEstudiante) {
     return (
-      <div className="max-w-2xl mx-auto mt-10 p-8 bg-white rounded-2xl border border-amber-200 text-center space-y-3 shadow-sm">
-        <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
-        <h2 className="text-lg font-extrabold text-slate-900">Cuenta sin perfil de estudiante vinculado</h2>
-        <p className="text-sm text-slate-600">
-          Has iniciado sesión con un usuario que no tiene ficha estudiantil asignada. Ingresa con un código universitario para usar el Portal de Matrícula.
-        </p>
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="max-w-lg p-8 bg-white rounded-2xl border border-amber-200 text-center space-y-3 shadow-sm">
+          <AlertTriangle className="w-10 h-10 text-amber-500 mx-auto" />
+          <h2 className="text-lg font-extrabold text-slate-900">Cuenta sin ficha de estudiante</h2>
+          <p className="text-sm text-slate-600">
+            Inicia sesión con un código universitario registrado para acceder a tu matrícula.
+          </p>
+        </div>
       </div>
     );
   }
 
-  if (loading && !ofertaData) {
+  if (loading && !ofertaData && !periodo) {
     return (
-      <div className="py-24 text-center text-slate-500">
-        <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-unjbg-navy" />
-        Cargando tu oferta académica y estado de matrícula...
+      <div className="flex-1 py-24 text-center text-slate-500">
+        <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-[#0A2540]" />
+        Cargando tu información académica y oferta del semestre...
       </div>
     );
   }
+
+  if (!loading && !periodo) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-6">
+        <div className="max-w-lg p-8 bg-white rounded-2xl border border-slate-200 text-center space-y-3 shadow-sm">
+          <Calendar className="w-10 h-10 text-[#0A2540] mx-auto" />
+          <h2 className="text-lg font-extrabold text-slate-900">No hay periodo de matrícula activo</h2>
+          <p className="text-sm text-slate-600">
+            Actualmente ningún periodo académico se encuentra en estado ACTIVO. Consulta con tu Escuela Profesional o vuelve a intentar en breve.
+          </p>
+          <button
+            type="button"
+            onClick={loadAll}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0A2540] text-white text-xs font-bold hover:bg-[#133B66]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const estadoLabel = isConfirmed
+    ? 'CONFIRMADA'
+    : idMatricula
+      ? cabecera?.estado_matricula || 'PENDIENTE'
+      : 'EN SELECCIÓN';
 
   return (
-    <div className="space-y-6 animate-fadeIn">
-      {/* FICHA DEL ESTUDIANTE Y TURNO DE COLA 1 */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#0F294A] via-[#133560] to-[#1A4273] text-white p-5 sm:p-6 shadow-md">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full bg-white/15 text-xs font-mono font-bold">
-                {studentInfo?.codigo_universitario ?? user?.codigo_universitario}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-xs font-bold">
-                Periodo {periodo?.codigo_periodo ?? '—'}
-              </span>
-              <span className="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-xs font-bold">
-                {studentInfo?.estado_academico ?? 'REGULAR'}
+    <div className="flex-1 flex min-w-0 w-full">
+      {/* BARRA LATERAL IZQUIERDA RETRAÍBLE DE CURSOS DISPONIBLES */}
+      <aside
+        className={`bg-[#0A2540] text-white border-r border-[#D4AF37]/30 shrink-0 transition-all duration-200 flex flex-col no-print ${
+          sidebarOpen ? 'w-72 sm:w-80' : 'w-14'
+        }`}
+      >
+        <div
+          className={`flex items-center border-b border-white/10 h-12 px-3 ${
+            sidebarOpen ? 'justify-between' : 'justify-center'
+          }`}
+        >
+          {sidebarOpen && (
+            <div className="flex items-center gap-2 min-w-0">
+              <BookOpen className="w-4 h-4 text-[#D4AF37] shrink-0" />
+              <span className="text-xs font-extrabold uppercase tracking-wide truncate">
+                {isConfirmed ? 'Matrícula Finalizada' : `Cursos Disponibles (${groupedCourses.length})`}
               </span>
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight">
-              {studentInfo?.estudiante ?? `${user?.nombres ?? ''} ${user?.apellidos ?? ''}`}
-            </h1>
-            <div className="flex flex-wrap items-center gap-4 text-xs text-blue-100/90">
-              <span>Ciclo Referencial: <strong className="text-white">{studentInfo?.ciclo_actual ?? '—'}</strong></span>
-              <span>Promedio Anterior: <strong className="text-white">{studentInfo?.promedio_semestre_anterior ?? '—'}</strong></span>
-              <span>
-                Créditos:{' '}
-                <strong className="text-amber-300">
-                  {currentCredits} / {creditosPermitidos} máx.
-                </strong>
+          )}
+          <button
+            type="button"
+            onClick={() => setSidebarOpen((v) => !v)}
+            title={sidebarOpen ? 'Retraer barra de cursos' : 'Expandir barra de cursos'}
+            className="p-1.5 rounded-lg hover:bg-white/10 text-[#D4AF37] transition-colors shrink-0"
+          >
+            {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+          </button>
+        </div>
+
+        {!sidebarOpen ? (
+          <div className="flex-1 flex flex-col items-center py-4 gap-4">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="text-[10px] font-bold uppercase tracking-widest text-amber-200/80 hover:text-white [writing-mode:vertical-rl] rotate-180"
+            >
+              {isConfirmed ? 'Matrícula Finalizada' : 'Seleccionar Cursos'}
+            </button>
+          </div>
+        ) : (
+          <div className="flex-1 flex flex-col min-h-0">
+            <div className="px-3.5 py-2.5 bg-white/5 border-b border-white/10 flex items-center justify-between text-[11px]">
+              <span className="text-blue-100/80 font-medium">Créditos seleccionados</span>
+              <span className="font-mono font-extrabold text-[#D4AF37]">
+                {currentCredits} / {creditosPermitidos} cr.
               </span>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-white/10">
+              {isConfirmed ? (
+                <div className="p-4 text-xs text-blue-100/90 space-y-2">
+                  <div className="flex items-center gap-2 text-emerald-300 font-bold">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    Matrícula confirmada
+                  </div>
+                  <p className="text-[11px] text-blue-100/75 leading-relaxed">
+                    Tus cursos quedaron registrados oficialmente en el periodo {studentInfo?.codigo_periodo ?? periodo?.codigo_periodo}. Puedes revisar tu horario e imprimir tu ficha.
+                  </p>
+                </div>
+              ) : groupedCourses.length === 0 ? (
+                <div className="p-5 text-center text-xs text-blue-100/70">
+                  No hay asignaturas disponibles para matrícula en este semestre.
+                </div>
+              ) : (
+                groupedCourses.map((course) => {
+                  const isExpanded = expandedCourseIds.includes(course.id_curso);
+                  const selectedSec = course.secciones.find((s) => activeSectionIds.has(s.id_seccion));
+                  const isReprobado = course.veces_desaprobado > 0;
+                  const isAdelanto =
+                    studentInfo && course.ciclo > Number(studentInfo.ciclo_actual);
+
+                  return (
+                    <div key={course.id_curso} className="select-none">
+                      <button
+                        type="button"
+                        onClick={() => toggleCourseAccordion(course.id_curso)}
+                        className={`w-full px-3.5 py-3 text-left flex items-start gap-2.5 transition-colors ${
+                          selectedSec
+                            ? 'bg-white/10 border-l-4 border-l-[#D4AF37]'
+                            : 'hover:bg-white/5'
+                        }`}
+                      >
+                        <span className="mt-0.5 text-[#D4AF37] shrink-0">
+                          {isExpanded ? (
+                            <ChevronDown className="w-4 h-4" />
+                          ) : (
+                            <ChevronRight className="w-4 h-4" />
+                          )}
+                        </span>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center justify-between gap-1.5">
+                            <span className="font-mono text-[10px] font-bold text-[#D4AF37]">
+                              {course.codigo_curso} · Ciclo {course.ciclo}
+                            </span>
+                            <span className="text-[10px] font-bold text-blue-100/80">
+                              {course.creditos} cr.
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-white leading-snug mt-0.5">
+                            {course.curso}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {selectedSec && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 text-[10px] font-bold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                {TURNO_LABEL[selectedSec.turno] ?? selectedSec.turno} · Sec.{' '}
+                                {selectedSec.codigo_seccion}
+                              </span>
+                            )}
+                            {isReprobado && (
+                              <span className="px-1.5 py-0.5 rounded bg-rose-500/25 text-rose-200 text-[10px] font-bold">
+                                {course.veces_desaprobado + 1}da/3ra vez
+                              </span>
+                            )}
+                            {!isReprobado && isAdelanto && (
+                              <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-200 text-[10px] font-bold">
+                                Adelanto
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* Opciones de Turno (Mañana / Tarde / Noche) */}
+                      {isExpanded && (
+                        <div className="bg-[#071B30] px-3.5 py-2 space-y-2 border-t border-white/10">
+                          {course.secciones.map((sec) => {
+                            const selected = activeSectionIds.has(sec.id_seccion);
+                            const vacLibres = Number(sec.vacantes_libres);
+                            const hasVacantes = vacLibres > 0;
+                            const cruceMsg = !selected
+                              ? detectScheduleConflict(sec.id_seccion, sec.id_curso)
+                              : null;
+                            const inEspera = listaEspera.some(
+                              (w) => w.id_seccion === sec.id_seccion && w.estado === 'EN_ESPERA'
+                            );
+
+                            return (
+                              <div
+                                key={sec.id_seccion}
+                                className={`rounded-lg p-2.5 border text-xs transition ${
+                                  selected
+                                    ? 'border-[#D4AF37] bg-[#0A2540]'
+                                    : 'border-white/10 bg-white/[0.04]'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-extrabold text-white">
+                                    {TURNO_LABEL[sec.turno] ?? sec.turno} · Sec. {sec.codigo_seccion}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
+                                      hasVacantes
+                                        ? 'bg-emerald-500/20 text-emerald-200'
+                                        : 'bg-rose-500/20 text-rose-200'
+                                    }`}
+                                  >
+                                    {hasVacantes ? `${vacLibres} vac.` : 'Sin vac.'}
+                                  </span>
+                                </div>
+
+                                <div className="text-[11px] text-blue-100/75 mt-1 truncate">
+                                  {sec.docente} · {sec.codigo_aula}
+                                </div>
+                                <div className="text-[10px] font-mono text-amber-200/90 mt-0.5">
+                                  {sec.horario_resumen}
+                                </div>
+
+                                {cruceMsg && (
+                                  <div className="text-[10px] text-rose-300 font-semibold mt-1">
+                                    Cruce horario con {cruceMsg}
+                                  </div>
+                                )}
+
+                                <div className="mt-2 flex justify-end">
+                                  {selected ? (
+                                    <span className="text-[11px] font-bold text-[#D4AF37]">
+                                      Seleccionado ✓
+                                    </span>
+                                  ) : !hasVacantes ? (
+                                    inEspera ? (
+                                      <span className="text-[10px] font-bold text-amber-300">
+                                        En lista de espera
+                                      </span>
+                                    ) : idMatricula ? (
+                                      <button
+                                        type="button"
+                                        disabled={actionBusy}
+                                        onClick={() => handleInscribirEspera(sec)}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 text-slate-950 text-[10px] font-extrabold hover:bg-amber-400"
+                                      >
+                                        <Users className="w-3 h-3" />
+                                        Lista de Espera
+                                      </button>
+                                    ) : (
+                                      <span className="text-[10px] text-rose-300 font-semibold">
+                                        Agotado
+                                      </span>
+                                    )
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      disabled={actionBusy || Boolean(cruceMsg)}
+                                      onClick={() => handleSelectSection(sec)}
+                                      className="px-3 py-1 rounded bg-[#D4AF37] text-[#0A2540] text-[11px] font-extrabold hover:bg-amber-300 disabled:opacity-40 transition"
+                                    >
+                                      Elegir {TURNO_LABEL[sec.turno] ?? sec.turno}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+      </aside>
+
+      {/* CONTENIDO PRINCIPAL */}
+      <div className="flex-1 min-w-0 p-4 lg:p-6 space-y-5 overflow-x-hidden">
+        {/* TARJETA SUPERIOR: INFORMACIÓN DEL ESTUDIANTE */}
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 text-xs sm:text-sm">
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Estudiante:</span>
+              <span className="font-extrabold text-[#0A2540] uppercase">
+                {studentInfo?.estudiante ?? `${user?.apellidos ?? ''}, ${user?.nombres ?? ''}`}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Escuela Profesional:</span>
+              <span className="font-bold text-slate-800 uppercase">
+                {studentInfo?.escuela ?? '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Código:</span>
+              <span className="font-mono font-extrabold text-[#0A2540]">
+                {studentInfo?.codigo_universitario ?? user?.codigo_universitario ?? '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Ciclo referencial:</span>
+              <span className="font-bold text-slate-800">{studentInfo?.ciclo_actual ?? '—'}</span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Periodo:</span>
+              <span className="font-mono font-bold text-slate-800">
+                {studentInfo?.codigo_periodo ?? periodo?.codigo_periodo ?? '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Créditos:</span>
+              <span className="font-bold text-slate-800">
+                {creditosPermitidos}.00 máx. ({currentCredits} sel.)
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Plan / Malla:</span>
+              <span className="font-semibold text-slate-700">
+                {studentInfo?.codigo_plan
+                  ? `${studentInfo.codigo_plan} — ${studentInfo.nombre_plan ?? ''}`
+                  : '—'}
+              </span>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <span className="font-bold text-slate-500 w-36 shrink-0">Sede / Condición:</span>
+              <span className="font-semibold text-slate-700">
+                TACNA · {studentInfo?.estado_academico ?? 'REGULAR'}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        {/* SUB-ENCABEZADO DE MATRÍCULA */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#0A2540]">Información de matrícula</h2>
+            <div className="flex items-center gap-2 text-sm mt-0.5">
+              <span className="text-slate-600">Estado de matrícula:</span>
+              <Badge color={isConfirmed ? 'emerald' : idMatricula ? 'amber' : 'blue'} dot>
+                {estadoLabel}
+              </Badge>
               {cabecera?.nro_constancia && (
-                <span>
-                  Constancia: <strong className="font-mono text-white">{cabecera.nro_constancia}</strong> ({cabecera.estado_matricula})
+                <span className="text-xs font-mono text-slate-500">
+                  ({cabecera.nro_constancia})
                 </span>
               )}
             </div>
           </div>
 
-          {/* Bloque Cola 1 + CTA Principal */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-            <div className="rounded-xl bg-white/10 backdrop-blur-sm border border-white/15 px-4 py-2.5 text-xs">
-              <div className="text-blue-200 font-bold uppercase text-[10px]">Cola Virtual (Cola 1)</div>
-              {colaPos ? (
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge color={estadoColaBadge(colaPos.estado_cola)} dot>
-                    {colaPos.estado_cola}
-                  </Badge>
-                  <span className="font-mono font-bold text-white">Turno #{colaPos.posicion}</span>
-                  {Number(colaPos.priorizado) === 1 && (
-                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-900 font-extrabold">
-                      PRIORIZADO
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={actionBusy}
-                  onClick={handleIngresarCola}
-                  className="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white text-unjbg-navy font-bold hover:bg-blue-50 transition"
-                >
-                  <Hourglass className="w-3.5 h-3.5" />
-                  Solicitar Turno en Cola
-                </button>
-              )}
-            </div>
-
+          <div className="flex items-center gap-2 no-print">
             <button
               type="button"
-              disabled={actionBusy}
-              onClick={handlePrimaryCta}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:from-amber-300 hover:to-amber-400 transition disabled:opacity-60"
+              onClick={() => setSidebarOpen((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-[#0A2540] hover:bg-slate-50"
             >
-              {actionBusy ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : isConfirmed ? (
-                <QrCode className="w-4 h-4" />
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
               ) : (
-                <Sparkles className="w-4 h-4" />
+                <PanelLeftOpen className="w-4 h-4" />
               )}
-              {isConfirmed
-                ? 'Ver Constancia Oficial QR'
-                : idMatricula
-                  ? 'Confirmar Matrícula'
-                  : `Registrar Matrícula (${draftSectionIds.length})`}
+              {sidebarOpen ? 'Ocultar Cursos' : 'Mostrar Cursos'}
             </button>
-
             <button
               type="button"
               onClick={loadAll}
               disabled={loading}
-              className="p-3 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
-              title="Actualizar información"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+              Actualizar
             </button>
           </div>
         </div>
-      </div>
 
-      {/* BENTO FILA 1: HORARIO SEMANAL (8 cols) + OFERTA ACADÉMICA (4 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* HORARIO SEMANAL (8 cols) */}
-        <div className="xl:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <Calendar className="w-4 h-4 text-unjbg-navy" />
-                Mi Horario Semanal {idMatricula ? 'Matriculado' : '(Vista Previa)'}
-              </h2>
-              <p className="text-xs text-slate-500">
-                Los bloques se validan automáticamente contra cruces de horario en tiempo real.
-              </p>
+        {/* GRILLA HORARIA SEMANAL DEL SEMESTRE (ESTILO FULLCALENDAR) */}
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-extrabold text-[#0A2540]">
+              <Calendar className="w-4 h-4" />
+              Horario del Semestre
             </div>
-            <div className="text-xs font-bold px-3 py-1 rounded-full bg-unjbg-navy/10 text-unjbg-navy">
-              {activeScheduleBlocks.length} bloques horarios activos
-            </div>
+            <span className="text-xs text-slate-500">
+              {activeScheduleBlocks.length === 0
+                ? 'Selecciona cursos en la barra izquierda para llenar tu horario.'
+                : `${activeScheduleBlocks.length} bloques programados`}
+            </span>
           </div>
 
-          <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 flex-1">
-            {DIAS_SEMANA.map((dia) => {
-              const blocks = activeScheduleBlocks
-                .filter((b) => b.dia_semana === dia)
-                .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
-
-              return (
-                <div key={dia} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 min-h-[150px]">
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-1.5 mb-2.5">
-                    <span className="text-xs font-extrabold uppercase tracking-wider text-unjbg-navy">
-                      {DIA_LABEL[dia]}
-                    </span>
-                    <span className="text-[11px] font-bold text-slate-400">{blocks.length}</span>
-                  </div>
-
-                  <div className="space-y-2">
-                    {blocks.length === 0 ? (
-                      <div className="text-xs text-slate-400 italic py-4 text-center">Libre</div>
-                    ) : (
-                      blocks.map((b) => (
-                        <div
-                          key={b.id_horario}
-                          className="p-2.5 rounded-xl bg-white border border-slate-200 border-l-4 border-l-unjbg-navy shadow-xs"
-                        >
-                          <div className="flex items-center justify-between text-[11px] font-mono font-bold text-unjbg-navy">
-                            <span className="inline-flex items-center gap-1">
-                              <Clock className="w-3 h-3" />
-                              {hhmm(b.hora_inicio)} – {hhmm(b.hora_fin)}
-                            </span>
-                            <span>{b.codigo_aula}</span>
-                          </div>
-                          <div className="text-xs font-extrabold text-slate-900 mt-1 leading-snug">
-                            {b.codigo_curso} · Sec. {b.codigo_seccion}
-                          </div>
-                          <div className="text-[11px] text-slate-600 line-clamp-1">{b.curso}</div>
-                          <div className="text-[10px] text-slate-400 mt-0.5 truncate">{b.docente}</div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+          <div className="overflow-x-auto">
+            <div className="min-w-[780px]">
+              {/* Cabecera de días */}
+              <div className="grid grid-cols-[64px_repeat(6,1fr)] border-b border-slate-200 bg-slate-50 text-xs font-extrabold text-[#0A2540]">
+                <div className="py-2.5 text-center border-r border-slate-200 text-slate-400">
+                  Hora
                 </div>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* OFERTA ACADÉMICA DISPONIBLE (4 cols) */}
-        <div className="xl:col-span-4 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2.5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-unjbg-navy" />
-                Oferta Disponible ({filteredOferta.length})
-              </h2>
-            </div>
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={searchOferta}
-                  onChange={(e) => setSearchOferta(e.target.value)}
-                  placeholder="Curso, código o docente..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs outline-none focus:border-unjbg-navy"
-                />
-              </div>
-              <select
-                value={cicloFilter}
-                onChange={(e) => setCicloFilter(e.target.value)}
-                className="px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs"
-              >
-                <option value="ALL">Ciclos</option>
-                {availableCiclos.map((c) => (
-                  <option key={c} value={c}>
-                    Ciclo {c}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto flex-1">
-            {filteredOferta.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-400">
-                No hay secciones ofertadas que coincidan con tu búsqueda.
-              </div>
-            ) : (
-              filteredOferta.map((o) => {
-                const isSelected = activeSectionIds.has(o.id_seccion) || Number(o.ya_inscrito) === 1;
-                const hasVacantes = Number(o.vacantes_libres) > 0;
-                const prereqOk = Number(o.cumple_prerrequisitos) === 1;
-                const cruceMsg = !isSelected ? detectScheduleConflict(o.id_seccion) : null;
-                const inEspera = listaEspera.some(
-                  (w) => w.id_seccion === o.id_seccion && w.estado === 'EN_ESPERA'
-                );
-
-                return (
-                  <div key={o.id_seccion} className="p-3.5 hover:bg-slate-50/70 transition space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-mono text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
-                            {o.codigo_curso}
-                          </span>
-                          <Badge color="blue">Sec. {o.codigo_seccion}</Badge>
-                          <span className="text-[11px] text-slate-500 font-semibold">
-                            Ciclo {o.ciclo} · {o.creditos} cr.
-                          </span>
-                        </div>
-                        <div className="text-xs font-extrabold text-slate-900 mt-1">{o.curso}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {o.docente} · {o.codigo_aula} ({o.turno})
-                        </div>
-                        <div className="text-[11px] font-mono text-unjbg-navy mt-0.5">
-                          {o.horario_resumen || 'Horario por confirmar'}
-                        </div>
-                      </div>
-                      <Badge color={hasVacantes ? 'emerald' : 'rose'}>
-                        {hasVacantes ? `${o.vacantes_libres} vac.` : 'Llena'}
-                      </Badge>
-                    </div>
-
-                    {!prereqOk && (
-                      <div className="text-[11px] font-semibold text-rose-600 flex items-center gap-1">
-                        <XCircle className="w-3.5 h-3.5" />
-                        Requiere aprobar prerrequisitos previos
-                      </div>
-                    )}
-
-                    {cruceMsg && (
-                      <div className="text-[11px] font-semibold text-amber-700 flex items-center gap-1">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        Cruce con {cruceMsg}
-                      </div>
-                    )}
-
-                    <div className="flex items-center justify-end gap-2 pt-1">
-                      {isSelected ? (
-                        <Badge color="purple" dot>
-                          {idMatricula ? 'Inscrito' : 'Seleccionado'}
-                        </Badge>
-                      ) : !hasVacantes ? (
-                        inEspera ? (
-                          <Badge color="amber" dot>
-                            En Cola 2
-                          </Badge>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={actionBusy || isConfirmed || !prereqOk}
-                            onClick={() => handleInscribirEspera(o)}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold hover:bg-amber-100 disabled:opacity-45"
-                          >
-                            <Users className="w-3 h-3" />
-                            Lista de Espera (Cola 2)
-                          </button>
-                        )
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={actionBusy || isConfirmed || !prereqOk || Boolean(cruceMsg)}
-                          onClick={() => handleAddCourse(o)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-unjbg-navy text-white text-[11px] font-bold hover:bg-unjbg-navy/90 disabled:opacity-40"
-                        >
-                          <Plus className="w-3 h-3" />
-                          {idMatricula ? 'Inscribir Curso' : 'Agregar'}
-                        </button>
-                      )}
-                    </div>
+                {DIAS_SEMANA.map((dia) => (
+                  <div key={dia} className="py-2.5 text-center border-r border-slate-200 last:border-r-0">
+                    {DIA_LABEL[dia]}
                   </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* BENTO FILA 2: RESUMEN DE CURSOS (7 cols) + ESTADO FINANCIERO SOLO LECTURA (5 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
-        {/* TABLA DE CURSOS INSCRITOS Y COLA 2 (7 cols) */}
-        <div className="xl:col-span-7 space-y-5">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                  <FileCheck2 className="w-4 h-4 text-unjbg-navy" />
-                  Resumen de Asignaturas Seleccionadas
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Total acumulado: <strong>{currentCredits} créditos</strong> de {creditosPermitidos} autorizados.
-                </p>
+                ))}
               </div>
-              {isConfirmed && (
-                <Badge color="emerald" dot>
-                  MATRÍCULA CONFIRMADA
-                </Badge>
-              )}
-            </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 uppercase font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="px-4 py-2.5">Código</th>
-                    <th className="px-4 py-2.5">Asignatura</th>
-                    <th className="px-4 py-2.5">Sección / Aula</th>
-                    <th className="px-4 py-2.5 text-center">Cr.</th>
-                    <th className="px-4 py-2.5">Estado</th>
-                    {!isConfirmed && <th className="px-4 py-2.5 text-right">Acción</th>}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {idMatricula ? (
-                    enrolledCourses.length === 0 ? (
+              {/* Cuerpo horario 07:00 - 22:00 */}
+              <div
+                className="grid grid-cols-[64px_repeat(6,1fr)] relative"
+                style={{ height: `${(END_HOUR - START_HOUR) * HOUR_HEIGHT}px` }}
+              >
+                {/* Columna eje de horas */}
+                <div className="border-r border-slate-200 bg-slate-50/40 relative select-none">
+                  {HOURS_LIST.slice(0, -1).map((hour, idx) => (
+                    <div
+                      key={hour}
+                      className="border-b border-slate-200 text-[11px] font-mono text-slate-500 text-right pr-2 pt-1"
+                      style={{ height: `${HOUR_HEIGHT}px` }}
+                    >
+                      {idx >= 0 ? formatHourLabel(hour) : ''}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Columnas por día */}
+                {DIAS_SEMANA.map((dia) => {
+                  const blocks = activeScheduleBlocks.filter((b) => b.dia_semana === dia);
+                  return (
+                    <div
+                      key={dia}
+                      className="border-r border-slate-200 last:border-r-0 relative bg-white"
+                    >
+                      {/* Líneas de hora y media hora */}
+                      {HOURS_LIST.slice(0, -1).map((hour) => (
+                        <div
+                          key={hour}
+                          className="border-b border-slate-200/90 relative"
+                          style={{ height: `${HOUR_HEIGHT}px` }}
+                        >
+                          <div className="absolute inset-x-0 top-1/2 border-t border-dashed border-slate-100" />
+                        </div>
+                      ))}
+
+                      {/* Bloques de curso posicionados proporcionalmente */}
+                      {blocks.map((b) => {
+                        const startMin = Math.max(START_HOUR * 60, toMinutes(b.hora_inicio));
+                        const endMin = Math.min(END_HOUR * 60, toMinutes(b.hora_fin));
+                        const topPx = ((startMin - START_HOUR * 60) / 60) * HOUR_HEIGHT;
+                        const heightPx = Math.max(26, ((endMin - startMin) / 60) * HOUR_HEIGHT);
+                        const colorCls = courseColorMap.get(b.id_curso) ?? BLOCK_STYLES[0];
+
+                        return (
+                          <div
+                            key={b.id_horario}
+                            style={{ top: `${topPx + 1}px`, height: `${heightPx - 2}px` }}
+                            className={`absolute inset-x-1 rounded-md border-l-4 px-2 py-1 shadow-xs overflow-hidden flex flex-col justify-center ${colorCls}`}
+                            title={`${b.codigo_curso} ${b.curso} (${hhmm(b.hora_inicio)} - ${hhmm(b.hora_fin)}) · ${b.codigo_aula}`}
+                          >
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-mono opacity-90 leading-none">
+                              <span className="inline-flex items-center gap-0.5">
+                                <Clock className="w-2.5 h-2.5" />
+                                {hhmm(b.hora_inicio)} - {hhmm(b.hora_fin)}
+                              </span>
+                              <span className="font-bold truncate">{b.codigo_aula}</span>
+                            </div>
+                            <div className="text-[11px] font-extrabold leading-tight mt-0.5 truncate">
+                              {b.codigo_curso} - {b.codigo_seccion}
+                            </div>
+                            {heightPx >= 46 && (
+                              <div className="text-[10px] opacity-85 truncate leading-tight">
+                                {b.curso}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* FILA INFERIOR: KÁRDEX DE CURSOS SELECCIONADOS (7 cols) + COMPROMISO DE PAGO (5 cols) */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          {/* IZQUIERDA (7 cols): KÁRDEX / CURSOS SELECCIONADOS */}
+          <div className="xl:col-span-7 space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-[#0A2540] flex items-center gap-2">
+                  <FileCheck2 className="w-4 h-4" />
+                  Kárdex de Cursos Seleccionados
+                </h3>
+                <span className="text-xs font-bold text-slate-500">
+                  {idMatricula ? enrolledCourses.length : draftCourses.length} cursos
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                    <tr>
+                      <th className="px-3.5 py-2.5">Código</th>
+                      <th className="px-3.5 py-2.5">Curso</th>
+                      <th className="px-3.5 py-2.5">Turno / Sec.</th>
+                      <th className="px-3.5 py-2.5 text-center">Vacantes</th>
+                      <th className="px-3.5 py-2.5 text-center">Créditos</th>
+                      <th className="px-3.5 py-2.5 text-center">Acción</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {idMatricula ? (
+                      enrolledCourses.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                            No hay cursos inscritos todavía.
+                          </td>
+                        </tr>
+                      ) : (
+                        enrolledCourses.map((c) => {
+                          const ofertaItem = ofertaBySeccion.get(c.id_seccion);
+                          return (
+                            <tr key={c.id_detalle} className="hover:bg-slate-50/80">
+                              <td className="px-3.5 py-2.5 font-mono font-bold text-slate-900">
+                                {c.codigo_curso}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <div className="font-semibold text-slate-800">{c.nombre_curso}</div>
+                                {c.origen !== 'PRIMERA_VEZ' && (
+                                  <span className="text-[10px] font-bold text-rose-600">
+                                    {c.origen.replace('_', ' ')}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3.5 py-2.5">
+                                <span className="font-bold text-[#0A2540]">
+                                  {TURNO_LABEL[c.turno] ?? c.turno}
+                                </span>{' '}
+                                · Sec. {c.codigo_seccion}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-center font-mono">
+                                {ofertaItem ? ofertaItem.vacantes_libres : '—'}
+                              </td>
+                              <td className="px-3.5 py-2.5 text-center font-bold">{c.creditos}</td>
+                              <td className="px-3.5 py-2.5 text-center">
+                                {isConfirmed ? (
+                                  <span className="text-slate-400">--</span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={actionBusy}
+                                    onClick={() => handleRemoveCourse(c.id_seccion)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    Eliminar
+                                  </button>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )
+                    ) : draftCourses.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                          Aún no has inscrito cursos en tu ficha.
+                          Selecciona tus cursos en el panel izquierdo; aparecerán aquí y en tu horario.
                         </td>
                       </tr>
                     ) : (
-                      enrolledCourses.map((c) => (
-                        <tr key={c.id_detalle} className="hover:bg-slate-50">
-                          <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{c.codigo_curso}</td>
-                          <td className="px-4 py-2.5 font-semibold text-slate-800">{c.nombre_curso}</td>
-                          <td className="px-4 py-2.5 text-slate-600">
-                            Sec. {c.codigo_seccion} · {c.codigo_aula}
+                      draftCourses.map((o) => (
+                        <tr key={o.id_seccion} className="hover:bg-slate-50/80">
+                          <td className="px-3.5 py-2.5 font-mono font-bold text-slate-900">
+                            {o.codigo_curso}
                           </td>
-                          <td className="px-4 py-2.5 text-center font-bold">{c.creditos}</td>
-                          <td className="px-4 py-2.5">
-                            <Badge color="emerald">{c.estado_curso}</Badge>
+                          <td className="px-3.5 py-2.5">
+                            <div className="font-semibold text-slate-800">{o.curso}</div>
+                            {Number(o.veces_desaprobado ?? 0) > 0 && (
+                              <span className="text-[10px] font-bold text-rose-600">
+                                Repitencia ({Number(o.veces_desaprobado) + 1}a vez)
+                              </span>
+                            )}
                           </td>
-                          {!isConfirmed && (
-                            <td className="px-4 py-2.5 text-right">
-                              <button
-                                type="button"
-                                disabled={actionBusy}
-                                onClick={() => handleRemoveCourse(c.id_seccion)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                                Retirar
-                              </button>
-                            </td>
-                          )}
+                          <td className="px-3.5 py-2.5">
+                            <span className="font-bold text-[#0A2540]">
+                              {TURNO_LABEL[o.turno] ?? o.turno}
+                            </span>{' '}
+                            · Sec. {o.codigo_seccion}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-center font-mono font-bold text-emerald-700">
+                            {o.vacantes_libres}
+                          </td>
+                          <td className="px-3.5 py-2.5 text-center font-bold">{o.creditos}</td>
+                          <td className="px-3.5 py-2.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveCourse(o.id_seccion)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                              Eliminar
+                            </button>
+                          </td>
                         </tr>
                       ))
-                    )
-                  ) : draftCourses.length === 0 ? (
+                    )}
+                  </tbody>
+                  <tfoot className="bg-slate-50 border-t border-slate-200 font-extrabold text-slate-800">
                     <tr>
-                      <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
-                        Selecciona cursos desde la Oferta Disponible para armar tu horario.
+                      <td colSpan={4} className="px-3.5 py-2.5 text-right">
+                        Créditos totales:
+                      </td>
+                      <td className="px-3.5 py-2.5 text-center text-[#0A2540]">{currentCredits}</td>
+                      <td className="px-3.5 py-2.5 text-center text-[11px] text-slate-400">
+                        / {creditosPermitidos}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            {listaEspera.length > 0 && (
+              <div className="bg-white rounded-2xl border border-amber-200 shadow-xs overflow-hidden">
+                <div className="px-4 py-2.5 bg-amber-50/70 border-b border-amber-200 text-xs font-extrabold text-amber-900">
+                  Lista de Espera (Cola 2)
+                </div>
+                <div className="divide-y divide-amber-100">
+                  {listaEspera.map((w) => (
+                    <div
+                      key={w.id_espera}
+                      className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs"
+                    >
+                      <div>
+                        <span className="font-bold text-slate-900">
+                          {w.codigo_curso} — {w.curso} (Sec. {w.codigo_seccion})
+                        </span>
+                        <span className="text-slate-500 ml-2">
+                          Posición #{w.posicion} · {w.estado}
+                        </span>
+                      </div>
+                      {w.estado === 'EN_ESPERA' && (
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => handleCancelarEspera(w.id_seccion)}
+                          className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
+                        >
+                          Cancelar
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* DERECHA (5 cols): COMPROMISO DE PAGO (SOLO LECTURA) */}
+          <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#0A2540] flex items-center gap-2">
+                <Wallet className="w-4 h-4" />
+                Compromiso de Pago
+              </h3>
+              <Badge color={finanzasResumen.pendiente > 0 ? 'rose' : 'emerald'} dot>
+                {finanzasResumen.pendiente > 0 ? 'SALDO PENDIENTE' : 'AL DÍA'}
+              </Badge>
+            </div>
+
+            <div className="overflow-x-auto flex-1">
+              <table className="w-full text-xs text-left">
+                <thead className="bg-slate-50 text-slate-600 uppercase font-bold border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-2.5">Compromiso de Pago</th>
+                    <th className="px-4 py-2.5 text-right">Costo</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {deudas.length === 0 ? (
+                    <tr>
+                      <td colSpan={2} className="px-4 py-8 text-center text-slate-400">
+                        Ningún compromiso de pago pendiente.
                       </td>
                     </tr>
                   ) : (
-                    draftCourses.map((o) => (
-                      <tr key={o.id_seccion} className="hover:bg-slate-50">
-                        <td className="px-4 py-2.5 font-mono font-bold text-slate-900">{o.codigo_curso}</td>
-                        <td className="px-4 py-2.5 font-semibold text-slate-800">{o.curso}</td>
-                        <td className="px-4 py-2.5 text-slate-600">
-                          Sec. {o.codigo_seccion} · {o.codigo_aula}
-                        </td>
-                        <td className="px-4 py-2.5 text-center font-bold">{o.creditos}</td>
+                    deudas.map((d) => (
+                      <tr key={d.id_deuda} className="hover:bg-slate-50/80">
                         <td className="px-4 py-2.5">
-                          <Badge color="amber">BORRADOR</Badge>
+                          <div className="font-semibold text-slate-800">{d.concepto}</div>
+                          <div className="text-[11px] text-slate-500 flex items-center gap-2 mt-0.5">
+                            <span className="font-mono">{d.codigo_tupa}</span>
+                            <span>· {d.codigo_periodo}</span>
+                            <Badge
+                              color={
+                                d.estado === 'PAGADO'
+                                  ? 'emerald'
+                                  : d.estado === 'VENCIDO'
+                                    ? 'rose'
+                                    : 'amber'
+                              }
+                            >
+                              {d.estado}
+                            </Badge>
+                          </div>
                         </td>
-                        <td className="px-4 py-2.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveCourse(o.id_seccion)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            Quitar
-                          </button>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-slate-900">
+                          {formatCurrency(d.monto)}
+                          {Number(d.saldo_pendiente) > 0 && Number(d.saldo_pendiente) !== Number(d.monto) && (
+                            <div className="text-[10px] text-rose-600">
+                              Saldo: {formatCurrency(d.saldo_pendiente)}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -888,140 +1246,52 @@ export const StudentHomePage: React.FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
-
-          {listaEspera.length > 0 && (
-            <div className="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
-              <div className="px-5 py-3 bg-amber-50/70 border-b border-amber-200 flex items-center justify-between">
-                <h3 className="text-sm font-extrabold text-amber-900">
-                  Mis Solicitudes en Lista de Espera (Cola 2)
-                </h3>
-              </div>
-              <div className="divide-y divide-amber-100">
-                {listaEspera.map((w) => (
-                  <div key={w.id_espera} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
-                    <div>
-                      <div className="font-bold text-slate-900">
-                        {w.codigo_curso} — {w.curso} (Sec. {w.codigo_seccion})
-                      </div>
-                      <div className="text-slate-500">
-                        Posición en Cola 2: <strong>#{w.posicion}</strong> · Estado: {w.estado}
-                      </div>
-                    </div>
-                    {w.estado === 'EN_ESPERA' && (
-                      <button
-                        type="button"
-                        disabled={actionBusy}
-                        onClick={() => handleCancelarEspera(w.id_seccion)}
-                        className="px-3 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
-                      >
-                        Cancelar
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ESTADO FINANCIERO Y LIQUIDACIÓN (SOLO LECTURA - 5 cols) */}
-        <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-                <Wallet className="w-4 h-4 text-unjbg-navy" />
-                Estado Financiero y TUPA
-              </h2>
-              <p className="text-xs text-slate-500">Consulta informativa de deudas y comprobantes.</p>
-            </div>
-            <Badge color={finanzasResumen.pendiente > 0 ? 'rose' : 'emerald'} dot>
-              {finanzasResumen.pendiente > 0 ? 'SALDO PENDIENTE' : 'AL DÍA'}
-            </Badge>
-          </div>
-
-          <div className="p-4 space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <div className="text-[11px] uppercase font-bold text-slate-400">Saldo Pendiente</div>
-                <div
-                  className={`text-lg font-extrabold mt-0.5 ${
-                    finanzasResumen.pendiente > 0 ? 'text-rose-600' : 'text-emerald-700'
-                  }`}
-                >
-                  {formatCurrency(finanzasResumen.pendiente)}
-                </div>
-              </div>
-              <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
-                <div className="text-[11px] uppercase font-bold text-emerald-700">Total Abonado</div>
-                <div className="text-lg font-extrabold text-emerald-800 mt-0.5">
-                  {formatCurrency(finanzasResumen.pagado)}
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2 max-h-[220px] overflow-y-auto">
-              <div className="text-xs font-extrabold uppercase text-slate-400">Cuotas y Obligaciones</div>
-              {deudas.length === 0 ? (
-                <div className="text-xs text-slate-400 italic py-2">No tienes cuotas pendientes registradas.</div>
-              ) : (
-                deudas.map((d) => (
-                  <div
-                    key={d.id_deuda}
-                    className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-2 text-xs"
-                  >
-                    <div>
-                      <div className="font-bold text-slate-800">{d.concepto}</div>
-                      <div className="text-[11px] text-slate-500">
-                        {d.codigo_tupa} · Periodo {d.codigo_periodo} · Vence {d.fecha_vencimiento}
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="font-extrabold text-slate-900">{formatCurrency(d.monto)}</div>
-                      <Badge
-                        color={
-                          d.estado === 'PAGADO'
-                            ? 'emerald'
-                            : d.estado === 'VENCIDO'
-                              ? 'rose'
-                              : 'amber'
-                        }
-                      >
-                        {d.estado}
-                      </Badge>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
 
             {comprobantes.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-slate-100">
-                <div className="text-xs font-extrabold uppercase text-slate-400 flex items-center gap-1.5">
+              <div className="px-4 py-3 border-t border-slate-100 bg-slate-50/50 space-y-1.5">
+                <div className="text-[11px] font-extrabold uppercase text-slate-400 flex items-center gap-1.5">
                   <CreditCard className="w-3.5 h-3.5" />
-                  Comprobantes Emitidos ({comprobantes.length})
+                  Comprobantes ({comprobantes.length}) · Abonado: {formatCurrency(finanzasResumen.pagado)}
                 </div>
-                <div className="space-y-1.5 max-h-[140px] overflow-y-auto">
+                <div className="max-h-24 overflow-y-auto space-y-1">
                   {comprobantes.map((c) => (
                     <div
                       key={c.id_comprobante}
-                      className="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs"
+                      className="flex items-center justify-between text-[11px] text-slate-600"
                     >
-                      <div>
-                        <span className="font-mono font-bold text-unjbg-navy">{c.numero_comprobante}</span>
-                        <span className="text-slate-500 ml-2">{c.concepto}</span>
-                      </div>
-                      <span className="font-bold text-emerald-700">{formatCurrency(c.monto_total)}</span>
+                      <span className="font-mono font-bold text-[#0A2540]">
+                        {c.numero_comprobante}
+                      </span>
+                      <span className="font-bold text-emerald-700">
+                        {formatCurrency(c.monto_total)}
+                      </span>
                     </div>
                   ))}
                 </div>
               </div>
             )}
-
-            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-[11px] text-blue-900">
-              Para cancelar cuotas pendientes, acércate a Caja / Tesorería UNJBG o usa Banco de la Nación con tu código universitario. El panel se actualiza automáticamente al validar el pago.
-            </div>
           </div>
+        </div>
+
+        {/* BOTÓN CTA PRINCIPAL CENTRADO */}
+        <div className="flex justify-center pt-1 pb-4 no-print">
+          <button
+            type="button"
+            disabled={actionBusy}
+            onClick={handleConfirmOrPrint}
+            className="w-full max-w-2xl inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-xl bg-[#0A2540] hover:bg-[#133B66] text-white font-extrabold text-sm shadow-md border-b-4 border-[#D4AF37] transition disabled:opacity-60"
+          >
+            {actionBusy ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#D4AF37]" />
+            ) : isConfirmed ? (
+              <Printer className="w-4 h-4 text-[#D4AF37]" />
+            ) : (
+              <Sparkles className="w-4 h-4 text-[#D4AF37]" />
+            )}
+            {isConfirmed
+              ? 'Imprimir ficha de matrícula'
+              : `Confirmar Matrícula (${idMatricula ? enrolledCourses.length : draftCourses.length} cursos · ${currentCredits} cr.)`}
+          </button>
         </div>
       </div>
 
@@ -1029,7 +1299,7 @@ export const StudentHomePage: React.FC = () => {
       <Modal
         open={constanciaOpen}
         onClose={() => setConstanciaOpen(false)}
-        title="Constancia Oficial de Matrícula UNJBG"
+        title="Ficha / Constancia Oficial de Matrícula UNJBG"
         icon={<ShieldCheck className="w-5 h-5" />}
         accent="navy"
         size="lg"
@@ -1037,7 +1307,7 @@ export const StudentHomePage: React.FC = () => {
         {loadingConstancia ? (
           <div className="py-12 text-center text-slate-400">
             <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
-            Generando constancia verificada con SHA-256...
+            Generando ficha verificada con SHA-256...
           </div>
         ) : constanciaData ? (
           <div className="space-y-4">
@@ -1046,7 +1316,7 @@ export const StudentHomePage: React.FC = () => {
                 <div className="flex items-center gap-3">
                   <EscudoUNJBG className="w-12 h-12" />
                   <div>
-                    <div className="text-xs font-extrabold uppercase text-unjbg-navy">
+                    <div className="text-xs font-extrabold uppercase text-[#0A2540]">
                       Universidad Nacional Jorge Basadre Grohmann
                     </div>
                     <div className="text-[11px] text-slate-500">
@@ -1056,7 +1326,7 @@ export const StudentHomePage: React.FC = () => {
                 </div>
                 <div className="sm:text-right">
                   <div className="text-[10px] uppercase font-bold text-slate-400">N° Constancia</div>
-                  <div className="text-base font-mono font-extrabold text-unjbg-navy">
+                  <div className="text-base font-mono font-extrabold text-[#0A2540]">
                     {constanciaData.constancia.nro_constancia}
                   </div>
                 </div>
@@ -1075,7 +1345,7 @@ export const StudentHomePage: React.FC = () => {
                 </div>
                 <div>
                   <div className="text-[10px] uppercase font-bold text-slate-400">Periodo / Créd.</div>
-                  <div className="font-bold text-unjbg-navy">
+                  <div className="font-bold text-[#0A2540]">
                     {constanciaData.constancia.codigo_periodo} · {constanciaData.constancia.total_creditos} cr.
                   </div>
                 </div>
@@ -1118,17 +1388,18 @@ export const StudentHomePage: React.FC = () => {
                     <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                     Documento Validado Criptográficamente (SHA-256)
                   </div>
-                  <div className="font-mono break-all text-[10px] bg-slate-100 p-2 rounded-lg text-unjbg-navy">
+                  <div className="font-mono break-all text-[10px] bg-slate-100 p-2 rounded-lg text-[#0A2540]">
                     {constanciaData.hashVerificacionSha256}
                   </div>
                   <div className="text-[10px] text-slate-400">
-                    Emitida el {constanciaData.constancia.fecha_matricula} · Modalidad {constanciaData.constancia.tipo_matricula}
+                    Emitida el {constanciaData.constancia.fecha_matricula} · Modalidad{' '}
+                    {constanciaData.constancia.tipo_matricula}
                   </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex justify-end gap-2 no-print">
               <button
                 type="button"
                 onClick={() => setConstanciaOpen(false)}
@@ -1139,10 +1410,10 @@ export const StudentHomePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-unjbg-navy text-white text-sm font-bold hover:bg-unjbg-navy/90"
+                className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-[#0A2540] text-white text-sm font-bold hover:bg-[#133B66]"
               >
                 <Printer className="w-4 h-4" />
-                Imprimir Constancia
+                Imprimir Ficha
               </button>
             </div>
           </div>
