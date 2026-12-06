@@ -330,8 +330,12 @@ export interface OfertaCabecera {
   estudiante: string;
   id_plan: number;
   ciclo_actual: number;
+  ciclo_objetivo?: number;
+  ciclo_max_adelanto?: number;
   estado_academico: string;
   promedio_semestre_anterior?: number | string | null;
+  creditos_base_ciclo?: number;
+  creditos_bono_merito?: number;
   creditos_permitidos: number;
   id_matricula?: number | null;
   nro_constancia?: string | null;
@@ -363,6 +367,8 @@ export interface OfertaCursoRow {
   vacantes_libres: number;
   cumple_prerrequisitos: number;
   ya_inscrito: number;
+  ya_aprobado?: number;
+  veces_desaprobado?: number;
 }
 
 export interface OfertaEstudianteResponse {

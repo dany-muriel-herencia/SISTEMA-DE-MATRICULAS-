@@ -63,8 +63,13 @@ SOURCE 02_triggers/trg_estudiantes_audit_upd.sql;
 SOURCE 02_triggers/trg_comprobantes_hash_qr.sql;
 SOURCE 02_triggers/trg_detalle_mat_audit_notas.sql;
 
--- 5. Datos Semilla (Seed Coherente)
+-- 5. Datos Semilla (Seed Coherente + Padrón, Docentes, Horarios y Récords ESIS)
 SOURCE 04_seeds/01_datos_prueba.sql;
+SOURCE 04_seeds/02_mallas_unjbg_esis_2023_2026.sql;
+SOURCE 04_seeds/03_estudiantes_docentes_esis_2025_2026.sql;
+SOURCE 04_seeds/04_docentes_esis_completo.sql;
+SOURCE 04_seeds/05_ambientes_horarios_esis_2026_II.sql;
+SOURCE 04_seeds/06_records_academicos_esis_realistas.sql;
 
 -- 6. Verificación Automática de Consistencia
 SOURCE 05_verificacion/01_consistencia.sql;

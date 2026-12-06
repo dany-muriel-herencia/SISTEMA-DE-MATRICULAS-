@@ -152,6 +152,28 @@ proc_sol_rec: BEGIN
             SET p_mensaje     = CONCAT('Solo puede adelantar cursos hasta el ciclo ', v_ciclo_max, ' en este período (el curso pertenece al ciclo ', v_ciclo_curso, ').');
             LEAVE proc_sol_rec;
         END IF;
+
+        SELECT id_curso INTO v_curso_dest FROM secciones WHERE id_seccion = p_id_seccion_destino;
+
+        IF v_curso_dest IS NOT NULL AND EXISTS (
+            SELECT 1
+            FROM detalle_matricula dm
+            INNER JOIN matriculas mat         ON mat.id_matricula = dm.id_matricula
+            INNER JOIN secciones sec          ON sec.id_seccion = dm.id_seccion
+            INNER JOIN periodos_academicos pa ON pa.id_periodo = mat.id_periodo
+            WHERE mat.id_estudiante = v_id_est
+              AND sec.id_curso      = v_curso_dest
+              AND mat.estado       <> 'ANULADA'
+              AND (
+                    (dm.estado = 'INSCRITO' AND dm.nota_final IS NOT NULL AND dm.nota_final >= 10.50 AND pa.estado = 'CERRADO')
+                    OR dm.estado = 'CONVALIDADO'
+                  )
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'CURSO_YA_APROBADO';
+            SET p_mensaje     = 'El estudiante ya aprobó o convalidó previamente esta asignatura.';
+            LEAVE proc_sol_rec;
+        END IF;
     END IF;
 
     IF p_tipo_movimiento = 'CAMBIO_SECCION' THEN

@@ -136,6 +136,25 @@ proc_ins: BEGIN
         LEAVE proc_ins;
     END IF;
 
+    IF EXISTS (
+        SELECT 1
+        FROM detalle_matricula dm
+        INNER JOIN matriculas mat         ON mat.id_matricula = dm.id_matricula
+        INNER JOIN secciones sec          ON sec.id_seccion = dm.id_seccion
+        INNER JOIN periodos_academicos pa ON pa.id_periodo = mat.id_periodo
+        WHERE mat.id_estudiante = v_id_estudiante
+          AND sec.id_curso      = v_id_curso
+          AND mat.estado       <> 'ANULADA'
+          AND (
+                (dm.estado = 'INSCRITO' AND dm.nota_final IS NOT NULL AND dm.nota_final >= fn_nota_minima() AND pa.estado = 'CERRADO')
+                OR dm.estado = 'CONVALIDADO'
+              )
+    ) THEN
+        SET p_codigo_resp = 'CURSO_YA_APROBADO';
+        SET p_mensaje     = 'El estudiante ya aprobó o convalidó previamente esta asignatura.';
+        LEAVE proc_ins;
+    END IF;
+
     IF fn_validar_curso_en_plan(v_id_estudiante, v_id_curso) = 0 THEN
         SET p_codigo_resp = 'CURSO_NO_EN_PLAN';
         SET p_mensaje     = 'La asignatura no pertenece al plan de estudios curricular del estudiante.';
@@ -169,6 +188,8 @@ proc_ins: BEGIN
     JOIN matriculas mat ON mat.id_matricula = dm.id_matricula
     WHERE mat.id_estudiante = v_id_estudiante
       AND sec.id_curso = v_id_curso
+      AND mat.estado <> 'ANULADA'
+      AND dm.estado = 'INSCRITO'
       AND dm.nota_final IS NOT NULL
       AND dm.nota_final < fn_nota_minima();
 

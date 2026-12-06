@@ -3,8 +3,6 @@ import {
   GitPullRequest,
   Search,
   RefreshCw,
-  CheckCircle2,
-  XCircle,
   Plus,
   Trash2,
   ArrowRightLeft,
@@ -16,7 +14,6 @@ import {
   Loader2,
   AlertCircle,
   UserCheck,
-  Sparkles,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -30,13 +27,10 @@ import type {
   MatriculaConsultaResponse,
   OfertaCursoRow,
   OfertaEstudianteResponse,
-  RectificacionPendienteRow,
 } from '../../types/modules';
 import { KpiCard } from '../../components/ui/KpiCard';
-import { Badge, type BadgeColor } from '../../components/ui/Badge';
+import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
-
-type TabRect = 'bandeja' | 'workstation';
 
 const DIAS_SEMANA: BloqueHorarioRow['dia_semana'][] = [
   'LUNES',
@@ -56,12 +50,6 @@ const DIA_SHORT: Record<string, string> = {
   SABADO: 'Sáb',
 };
 
-const MOV_BADGE: Record<string, BadgeColor> = {
-  AGREGAR: 'emerald',
-  RETIRAR: 'rose',
-  CAMBIO_SECCION: 'blue',
-};
-
 function hhmm(timeStr: string): string {
   return (timeStr || '').slice(0, 5);
 }
@@ -70,11 +58,9 @@ export const RectificacionesView: React.FC = () => {
   const { selectedPeriodoId, periodos } = usePeriodStore();
   const { showToast } = useToastStore();
 
-  const [activeTab, setActiveTab] = useState<TabRect>('bandeja');
   const [loading, setLoading] = useState(false);
 
-  // Cola 3 y catálogos base
-  const [pendientes, setPendientes] = useState<RectificacionPendienteRow[]>([]);
+  // Catálogos base del periodo
   const [estudiantes, setEstudiantes] = useState<EstudianteRow[]>([]);
   const [bloquesPeriodo, setBloquesPeriodo] = useState<BloqueHorarioRow[]>([]);
 
@@ -86,17 +72,7 @@ export const RectificacionesView: React.FC = () => {
   const [matriculaData, setMatriculaData] = useState<MatriculaConsultaResponse | null>(null);
   const [ofertaFilter, setOfertaFilter] = useState('');
 
-  // Opción para aprobar en el acto tras solicitar
-  const [autoAprobar, setAutoAprobar] = useState(true);
   const [submittingAction, setSubmittingAction] = useState(false);
-
-  // Modal Dictamen Cola 3 (Aprobar / Rechazar)
-  const [dictamenModal, setDictamenModal] = useState<{
-    open: boolean;
-    mode: 'aprobar' | 'rechazar';
-    item: RectificacionPendienteRow | null;
-    observaciones: string;
-  }>({ open: false, mode: 'aprobar', item: null, observaciones: '' });
 
   // Modal Cambio de Sección
   const [cambioModal, setCambioModal] = useState<{
@@ -131,16 +107,12 @@ export const RectificacionesView: React.FC = () => {
   const loadBase = useCallback(async () => {
     setLoading(true);
     try {
-      const [pendRes, estRes, blqRes] = await Promise.all([
-        api.get<ApiResponse<RectificacionPendienteRow[]>>('/rectification/pendientes', {
-          params: selectedPeriodoId ? { idPeriodo: selectedPeriodoId } : {},
-        }),
+      const [estRes, blqRes] = await Promise.all([
         api.get<ApiResponse<EstudianteRow[]>>('/students'),
         selectedPeriodoId
           ? api.get<ApiResponse<BloqueHorarioRow[]>>(`/schedules/bloques/${selectedPeriodoId}`)
           : Promise.resolve({ data: { data: [] as BloqueHorarioRow[] } }),
       ]);
-      setPendientes(pendRes.data.data ?? []);
       setEstudiantes(estRes.data.data ?? []);
       setBloquesPeriodo(blqRes.data.data ?? []);
     } catch (err) {
@@ -161,7 +133,6 @@ export const RectificacionesView: React.FC = () => {
         return;
       }
       setSelectedStudent(est);
-      setActiveTab('workstation');
       setLoadingWorkstation(true);
       try {
         const [ofRes, matRes] = await Promise.all([
@@ -182,15 +153,6 @@ export const RectificacionesView: React.FC = () => {
     },
     [selectedPeriodoId, showToast]
   );
-
-  const openWorkstationById = async (idEstudiante: number) => {
-    const found = estudiantes.find((e) => e.id_estudiante === idEstudiante);
-    if (found) {
-      await loadStudentWorkstation(found);
-    } else {
-      showToast('Estudiante no encontrado en el padrón cargado.', 'warning');
-    }
-  };
 
   const handleOpenMalla = async () => {
     if (!selectedStudent) return;
@@ -224,40 +186,6 @@ export const RectificacionesView: React.FC = () => {
     }
   };
 
-  const handleDictamenSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!dictamenModal.item) return;
-    if (dictamenModal.mode === 'rechazar' && !dictamenModal.observaciones.trim()) {
-      showToast('Debe indicar el motivo del rechazo en observaciones.', 'warning');
-      return;
-    }
-    setSubmittingAction(true);
-    try {
-      const url =
-        dictamenModal.mode === 'aprobar' ? '/rectification/aprobar' : '/rectification/rechazar';
-      const { data } = await api.post<ApiResponse<unknown>>(url, {
-        idRectificacion: dictamenModal.item.id_rectificacion,
-        observaciones:
-          dictamenModal.observaciones.trim() ||
-          (dictamenModal.mode === 'aprobar' ? 'Aprobado en Dirección de Escuela' : ''),
-      });
-      showToast(
-        data.message ||
-          (dictamenModal.mode === 'aprobar'
-            ? 'Rectificación aprobada y aplicada a matrícula.'
-            : 'Rectificación rechazada.'),
-        'success'
-      );
-      setDictamenModal({ open: false, mode: 'aprobar', item: null, observaciones: '' });
-      await loadBase();
-      if (selectedStudent) await loadStudentWorkstation(selectedStudent);
-    } catch (err) {
-      showToast(extractApiError(err, 'No se pudo procesar la rectificación.'), 'error');
-    } finally {
-      setSubmittingAction(false);
-    }
-  };
-
   const executeSolicitarMovimiento = async (payload: {
     tipoMovimiento: 'AGREGAR' | 'RETIRO' | 'CAMBIO_SECCION';
     idSeccionOrigen?: number | null;
@@ -283,14 +211,14 @@ export const RectificacionesView: React.FC = () => {
       );
 
       const idRect = data.data?.id_rectificacion ?? data.data?.idRectificacion ?? null;
-      if (autoAprobar && idRect) {
+      if (idRect) {
         await api.post('/rectification/aprobar', {
           idRectificacion: idRect,
-          observaciones: 'Aprobación directa desde Estación de Rectificación',
+          observaciones: 'Rectificación directa en Dirección de Escuela',
         });
-        showToast('Movimiento registrado y aprobado automáticamente.', 'success');
+        showToast('Rectificación aplicada a la matrícula correctamente.', 'success');
       } else {
-        showToast(data.message || 'Solicitud ingresada a Cola 3 de Rectificaciones.', 'success');
+        showToast(data.message || 'Movimiento de rectificación registrado.', 'success');
       }
 
       await loadBase();
@@ -354,8 +282,22 @@ export const RectificacionesView: React.FC = () => {
       .slice(0, 8);
   }, [estudiantes, studentQuery]);
 
+  const cicloObjetivo = Number(
+    ofertaData?.estudiante?.ciclo_objetivo ??
+      ofertaData?.estudiante?.ciclo_actual ??
+      selectedStudent?.ciclo_actual ??
+      1
+  );
+
+  const creditosBaseCiclo = Number(
+    ofertaData?.estudiante?.creditos_base_ciclo ??
+      ofertaData?.estudiante?.creditos_permitidos ??
+      22
+  );
+  const creditosBonoMerito = Number(ofertaData?.estudiante?.creditos_bono_merito ?? 0);
+
   const ofertaFiltered = useMemo(() => {
-    const list = ofertaData?.oferta ?? [];
+    const list = (ofertaData?.oferta ?? []).filter((o) => Number(o.ya_aprobado ?? 0) !== 1);
     const q = ofertaFilter.trim().toLowerCase();
     if (!q) return list;
     return list.filter(
@@ -392,13 +334,13 @@ export const RectificacionesView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-unjbg-navy/70">
             <GitPullRequest className="w-4 h-4" />
-            Módulo 8 · Rectificaciones de Matrícula (Cola 3 FIFO)
+            Módulo 8 · Rectificaciones de Matrícula
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 mt-1">
-            Gestión de Rectificaciones y Horario Académico
+            Estación de Rectificaciones y Horario Académico
           </h1>
           <p className="text-sm text-slate-500">
-            Atención secuencial de solicitudes (Agregar, Retirar, Cambio de Sección) y estación integral del estudiante.
+            Gestión directa por estudiante para agregar, retirar o cambiar sección manteniendo reglas académicas y límites de créditos.
           </p>
         </div>
         <button
@@ -411,30 +353,29 @@ export const RectificacionesView: React.FC = () => {
           className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 self-start"
         >
           <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          Sincronizar Cola 3
+          Actualizar
         </button>
       </div>
 
       {/* KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          label="Solicitudes en Cola 3"
-          value={pendientes.length}
-          subtext={`Periodo ${periodoObj?.codigo_periodo ?? 'Activo'}`}
-          icon={<GitPullRequest className="w-5 h-5" />}
-          accent="amber"
-        />
-        <KpiCard
           label="Estudiante en Estación"
           value={selectedStudent ? selectedStudent.codigo_universitario : 'Sin seleccionar'}
-          subtext={selectedStudent ? selectedStudent.estudiante : 'Seleccione desde Cola 3 o buscador'}
+          subtext={selectedStudent ? selectedStudent.estudiante : 'Busque por código, DNI o apellido'}
           icon={<UserCheck className="w-5 h-5" />}
           accent="navy"
         />
         <KpiCard
           label="Créditos Matriculados"
           value={`${matriculaData?.cabecera?.total_creditos ?? 0} / ${ofertaData?.estudiante?.creditos_permitidos ?? 22}`}
-          subtext={matriculaData?.cabecera?.nro_constancia ?? 'Sin ficha activa'}
+          subtext={
+            selectedStudent
+              ? creditosBonoMerito > 0
+                ? `Base ${creditosBaseCiclo} + ${creditosBonoMerito} mérito`
+                : `Tope ciclo ${creditosBaseCiclo}`
+              : matriculaData?.cabecera?.nro_constancia ?? 'Sin ficha activa'
+          }
           icon={<BookOpen className="w-5 h-5" />}
           accent="blue"
         />
@@ -445,160 +386,18 @@ export const RectificacionesView: React.FC = () => {
           icon={<Calendar className="w-5 h-5" />}
           accent="emerald"
         />
+        <KpiCard
+          label="Periodo de Atención"
+          value={periodoObj?.codigo_periodo ?? 'Activo'}
+          subtext={periodoObj?.estado ?? 'ACTIVO'}
+          icon={<GitPullRequest className="w-5 h-5" />}
+          accent="amber"
+        />
       </div>
 
-      {/* Contenedor Principal con Tabs */}
+      {/* Estación de Rectificación */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 border-b border-slate-200 bg-slate-50/70">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setActiveTab('bandeja')}
-              className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-bold border-b-2 transition ${
-                activeTab === 'bandeja'
-                  ? 'border-unjbg-navy text-unjbg-navy bg-white rounded-t-xl'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <GitPullRequest className="w-4 h-4" />
-              Bandeja Cola 3 ({pendientes.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('workstation')}
-              className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-bold border-b-2 transition ${
-                activeTab === 'workstation'
-                  ? 'border-unjbg-navy text-unjbg-navy bg-white rounded-t-xl'
-                  : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
-            >
-              <Calendar className="w-4 h-4" />
-              Estación de Rectificación
-            </button>
-          </div>
-
-          {activeTab === 'workstation' && (
-            <label className="inline-flex items-center gap-2 pb-2 text-xs font-semibold text-slate-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoAprobar}
-                onChange={(e) => setAutoAprobar(e.target.checked)}
-                className="rounded border-slate-300 text-unjbg-navy focus:ring-unjbg-navy"
-              />
-              <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-              Aprobar movimiento inmediatamente al registrar
-            </label>
-          )}
-        </div>
-
-        {/* TAB 1: BANDEJA COLA 3 */}
-        {activeTab === 'bandeja' && (
-          <div className="p-5">
-            <div className="overflow-x-auto rounded-xl border border-slate-200">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-slate-50 text-slate-600 text-xs uppercase font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="px-4 py-3">Turno Cola 3</th>
-                    <th className="px-4 py-3">Acta</th>
-                    <th className="px-4 py-3">Estudiante</th>
-                    <th className="px-4 py-3">Tipo Movimiento</th>
-                    <th className="px-4 py-3">Sección Origen / Destino</th>
-                    <th className="px-4 py-3">Fecha Solicitud</th>
-                    <th className="px-4 py-3 text-right">Dictamen</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading && pendientes.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-slate-400">
-                        <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2" />
-                        Consultando Cola 3 de rectificaciones...
-                      </td>
-                    </tr>
-                  ) : pendientes.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                        No hay solicitudes pendientes en Cola 3 para el periodo {periodoObj?.codigo_periodo ?? 'seleccionado'}.
-                        Usa la pestaña <strong>Estación de Rectificación</strong> para ejecutar cambios directos.
-                      </td>
-                    </tr>
-                  ) : (
-                    pendientes.map((item) => (
-                      <tr key={item.id_rectificacion} className="hover:bg-slate-50/80 transition">
-                        <td className="px-4 py-3">
-                          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-unjbg-navy/10 text-unjbg-navy font-extrabold text-xs">
-                            #{item.orden_cola}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono font-bold text-slate-800">{item.nro_acta}</td>
-                        <td className="px-4 py-3">
-                          <div className="font-bold text-slate-900">{item.estudiante}</div>
-                          <div className="text-xs font-mono text-slate-500">{item.codigo_universitario}</div>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge color={MOV_BADGE[item.tipo_movimiento] ?? 'slate'} dot>
-                            {item.tipo_movimiento}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-xs font-mono text-slate-600">
-                          {item.seccion_origen ? `Orig #${item.seccion_origen}` : '—'}
-                          {' → '}
-                          {item.seccion_destino ? `Dest #${item.seccion_destino}` : '—'}
-                        </td>
-                        <td className="px-4 py-3 text-xs font-mono text-slate-500">{item.fecha_inicio}</td>
-                        <td className="px-4 py-3">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openWorkstationById(item.id_estudiante)}
-                              className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold text-unjbg-navy hover:bg-slate-50"
-                            >
-                              Inspeccionar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDictamenModal({
-                                  open: true,
-                                  mode: 'aprobar',
-                                  item,
-                                  observaciones: 'Procedente según verificación académica.',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Aprobar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDictamenModal({
-                                  open: true,
-                                  mode: 'rechazar',
-                                  item,
-                                  observaciones: '',
-                                })
-                              }
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold hover:bg-rose-700"
-                            >
-                              <XCircle className="w-3.5 h-3.5" />
-                              Rechazar
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {/* TAB 2: ESTACIÓN DE RECTIFICACIÓN */}
-        {activeTab === 'workstation' && (
-          <div className="p-5 space-y-5">
+        <div className="p-5 space-y-5">
             {/* Buscador de estudiante */}
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
               <div className="flex flex-col md:flex-row md:items-center gap-3">
@@ -682,6 +481,15 @@ export const RectificacionesView: React.FC = () => {
                     </div>
                     <div className="text-xs text-slate-500 mt-1">
                       {selectedStudent.escuela} · Ciclo {selectedStudent.ciclo_actual} · Plan {selectedStudent.codigo_plan}
+                      {ofertaData?.estudiante?.promedio_semestre_anterior !== null &&
+                        ofertaData?.estudiante?.promedio_semestre_anterior !== undefined && (
+                          <span>
+                            {' · Prom. ant.: '}
+                            <strong className="font-mono text-slate-700">
+                              {Number(ofertaData.estudiante.promedio_semestre_anterior).toFixed(2)}
+                            </strong>
+                          </span>
+                        )}
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-4 text-xs">
@@ -697,6 +505,11 @@ export const RectificacionesView: React.FC = () => {
                           <span className="text-slate-400 block uppercase font-bold text-[10px]">Créditos</span>
                           <span className="font-extrabold text-slate-900">
                             {matriculaData.cabecera.total_creditos} / {ofertaData?.estudiante?.creditos_permitidos ?? 22}
+                          </span>
+                          <span className="ml-1.5 text-[10px] font-semibold text-slate-500">
+                            {creditosBonoMerito > 0
+                              ? `(Base ${creditosBaseCiclo} + ${creditosBonoMerito} mérito)`
+                              : `(Base ciclo ${creditosBaseCiclo})`}
                           </span>
                         </div>
                       </>
@@ -741,6 +554,8 @@ export const RectificacionesView: React.FC = () => {
                           const alreadyEnrolled = Number(o.ya_inscrito) === 1 || enrolledSectionIds.has(o.id_seccion);
                           const hasVacantes = Number(o.vacantes_libres) > 0;
                           const cumplePrereq = Number(o.cumple_prerrequisitos) === 1;
+                          const vecesDesapr = Number(o.veces_desaprobado ?? 0);
+                          const isAdelanto = o.ciclo > cicloObjetivo && vecesDesapr === 0;
                           return (
                             <div key={o.id_seccion} className="p-3.5 hover:bg-slate-50/80 transition space-y-2">
                               <div className="flex items-start justify-between gap-2">
@@ -750,6 +565,12 @@ export const RectificacionesView: React.FC = () => {
                                       {o.codigo_curso}
                                     </span>
                                     <Badge color="blue">Sec. {o.codigo_seccion}</Badge>
+                                    {vecesDesapr > 0 && (
+                                      <Badge color="rose">
+                                        Jalado · {vecesDesapr === 1 ? '2da vez' : '3ra+ vez'}
+                                      </Badge>
+                                    )}
+                                    {isAdelanto && <Badge color="amber">Adelanto</Badge>}
                                     <span className="text-[11px] text-slate-500 font-semibold">
                                       Ciclo {o.ciclo} · {o.creditos} cr.
                                     </span>
@@ -798,6 +619,7 @@ export const RectificacionesView: React.FC = () => {
                                       disabled={
                                         submittingAction ||
                                         !hasVacantes ||
+                                        !cumplePrereq ||
                                         !matriculaData?.cabecera
                                       }
                                       onClick={() =>
@@ -965,62 +787,7 @@ export const RectificacionesView: React.FC = () => {
               </>
             )}
           </div>
-        )}
       </div>
-
-      {/* MODAL DICTAMEN COLA 3 */}
-      <Modal
-        open={dictamenModal.open}
-        onClose={() => setDictamenModal({ open: false, mode: 'aprobar', item: null, observaciones: '' })}
-        title={dictamenModal.mode === 'aprobar' ? 'Aprobar Rectificación' : 'Rechazar Rectificación'}
-        subtitle={dictamenModal.item ? `Acta ${dictamenModal.item.nro_acta} · ${dictamenModal.item.estudiante}` : undefined}
-        icon={
-          dictamenModal.mode === 'aprobar' ? (
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-          ) : (
-            <XCircle className="w-5 h-5 text-rose-600" />
-          )
-        }
-        accent={dictamenModal.mode === 'aprobar' ? 'navy' : 'gold'}
-        size="md"
-      >
-        <form onSubmit={handleDictamenSubmit} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">
-              Observaciones / Sustento de Resolución {dictamenModal.mode === 'rechazar' ? '*' : ''}
-            </label>
-            <textarea
-              rows={3}
-              required={dictamenModal.mode === 'rechazar'}
-              value={dictamenModal.observaciones}
-              onChange={(e) => setDictamenModal((p) => ({ ...p, observaciones: e.target.value }))}
-              placeholder="Ingrese el sustento académico de la resolución..."
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-unjbg-navy"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setDictamenModal({ open: false, mode: 'aprobar', item: null, observaciones: '' })}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={submittingAction}
-              className={`inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white text-sm font-bold disabled:opacity-60 ${
-                dictamenModal.mode === 'aprobar'
-                  ? 'bg-emerald-600 hover:bg-emerald-700'
-                  : 'bg-rose-600 hover:bg-rose-700'
-              }`}
-            >
-              {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
-              {dictamenModal.mode === 'aprobar' ? 'Aprobar y Aplicar' : 'Confirmar Rechazo'}
-            </button>
-          </div>
-        </form>
-      </Modal>
 
       {/* MODAL CAMBIO DE SECCIÓN */}
       <Modal
