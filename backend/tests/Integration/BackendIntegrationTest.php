@@ -191,7 +191,7 @@ try {
             && $pagoRes->ok && count($comps) === 1 && strlen((string)($comps[0]['hash_qr'] ?? '')) === 64
     );
 
-    // 7. M05/M06/M10/M09: Oferta + Cola 1 + Matrícula + Cola 2 + Retiro Promoción + Rectificación + Nota
+    // 7. M05/M06/M10/M09: Oferta + Matrícula + Cola 2 (Lista de Espera) + Retiro Promoción + Rectificación + Nota
     $altaEst2 = $stuUc->guardarEstudianteFicha([
         'email' => "qa.int.{$rnd}.2@unjbg.edu.pe",
         'password' => 'QaEst2026*',
@@ -222,8 +222,6 @@ try {
 
     $enrUc = new EnrollmentUseCase(new MySQLEnrollmentRepository());
     $oferta = $enrUc->listarOfertaEstudiante($estId1, 2);
-    $cola1 = $enrUc->ingresarOPriorizarCola($estId1, 2, 1);
-    $pdo->prepare("UPDATE cola_matricula SET estado_cola = 'EN_TURNO', hora_turno = NOW() WHERE id_estudiante = ? AND id_periodo = 2")->execute([$estId1]);
 
     // Est1 toma la única vacante de $secId1 (y se inscribe también en $secId2)
     $mat1 = $enrUc->registrarMatriculaCompleta(
@@ -245,8 +243,8 @@ try {
     $estadoEsp2 = (string)$pdo->query("SELECT estado FROM lista_espera_seccion WHERE id_matricula = {$matId2} AND id_seccion = {$secId1}")->fetchColumn();
 
     $check(
-        'M05/M06 Matrícula + Oferta + Cola 1 + Lista de Espera + Retiro con Promoción Automática',
-        count($oferta['oferta']) > 0 && $cola1->ok && $mat1['status'] === 200 && $mat2['status'] === 200
+        'M05/M06 Matrícula + Oferta + Lista de Espera + Retiro con Promoción Automática',
+        count($oferta['oferta']) > 0 && $mat1['status'] === 200 && $mat2['status'] === 200
             && $esp2->ok && $ret1->ok && $estadoEsp2 === 'ASIGNADO'
     );
 
@@ -295,7 +293,6 @@ try {
             $tempEstIds[] = $eId;
             $uId = (int)$pdo->query("SELECT id_usuario FROM estudiantes WHERE id_estudiante = {$eId}")->fetchColumn();
             if ($uId > 0) $tempUserIds[] = $uId;
-            $pdo->prepare("INSERT INTO cola_matricula (id_estudiante, id_periodo, posicion, estado_cola, priorizado, hora_turno) VALUES (?, 2, ?, 'EN_TURNO', 0, NOW())")->execute([$eId, 950 + $i]);
         }
     }
 
@@ -331,7 +328,6 @@ try {
         $pdo->exec("DELETE le FROM lista_espera_seccion le INNER JOIN matriculas m ON m.id_matricula = le.id_matricula WHERE m.id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE dm FROM detalle_matricula dm INNER JOIN matriculas m ON m.id_matricula = dm.id_matricula WHERE m.id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM matriculas WHERE id_estudiante IN ({$inEst})");
-        $pdo->exec("DELETE FROM cola_matricula WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE c FROM comprobantes c INNER JOIN pagos p ON p.id_pago = c.id_pago WHERE p.id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM pagos WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM deudas_estudiante WHERE id_estudiante IN ({$inEst})");

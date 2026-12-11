@@ -110,7 +110,7 @@ INSERT INTO ficha_medica (id_estudiante, grupo_sanguineo, peso_kg, talla_m, aler
 -- 5. Periodos, Aulas, Secciones y Horarios
 INSERT INTO periodos_academicos (id_periodo, codigo_periodo, anio, semestre, fecha_inicio, fecha_fin, inicio_matricula, fin_matricula, inicio_rectificacion, fin_rectificacion, estado) VALUES
 (1, '2026-I',  2026, 1, '2026-03-16', '2026-07-17', '2026-03-01 08:00:00', '2026-03-10 23:59:59', '2026-03-11 08:00:00', '2026-03-14 23:59:59', 'CERRADO'),
-(2, '2026-II', 2026, 2, '2026-08-10', '2026-12-11', NOW() - INTERVAL 5 DAY, NOW() + INTERVAL 10 DAY, NOW() - INTERVAL 2 DAY, NOW() + INTERVAL 12 DAY, 'ACTIVO');
+(2, '2026-II', 2026, 2, '2026-08-10', '2026-12-11', NOW() - INTERVAL 5 DAY, NOW() + INTERVAL 60 DAY, NOW() - INTERVAL 2 DAY, NOW() + INTERVAL 90 DAY, 'ACTIVO');
 
 INSERT INTO aulas (id_aula, id_facultad, codigo_aula, nombre, tipo, aforo_maximo, equipamiento, estado) VALUES
 (1, 1, 'LAB-301', 'Laboratorio de Computación 301 - Pabellón FAIN', 'LABORATORIO', 30, '30 PCs i7, Proyector 4K',       'DISPONIBLE'),

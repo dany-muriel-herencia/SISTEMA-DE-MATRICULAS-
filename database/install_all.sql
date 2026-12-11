@@ -25,11 +25,8 @@ SOURCE 02_functions/fn_detectar_cruce_aula_docente.sql;
 
 -- 3. Procedimientos Almacenados (sp_i_* y sp_*)
 SOURCE 03_procedures/01_internos_y_base_matricula.sql;
-SOURCE 03_procedures/02_cola_turnos_matricula.sql;
 SOURCE 03_procedures/03_matricula_y_cursos.sql;
 SOURCE 03_procedures/04_lista_espera_seccion.sql;
-SOURCE 03_procedures/05_rectificaciones.sql;
-SOURCE 03_procedures/06_pagos_y_cierre_semestre.sql;
 SOURCE 03_procedures/07_consultas_lectura.sql;
 
 -- Procedimientos reducidos — Bloque A (Dany: ISSUE-02, ISSUE-04, ISSUE-05)
@@ -44,8 +41,6 @@ SOURCE 03_procedures/sp_espera_gestionar_dany.sql;
 SOURCE 03_procedures/sp_validar_login.sql;
 SOURCE 03_procedures/sp_guardar_estudiante_ficha.sql;
 SOURCE 03_procedures/sp_aplicar_resolucion_estudiante.sql;
-SOURCE 03_procedures/sp_cola_ingresar_o_priorizar.sql;
-SOURCE 03_procedures/sp_cola_atender_o_finalizar.sql;
 SOURCE 03_procedures/sp_guardar_aula.sql;
 SOURCE 03_procedures/sp_guardar_seccion_horario.sql;
 SOURCE 03_procedures/sp_generar_cuotas_o_concepto.sql;
@@ -70,6 +65,7 @@ SOURCE 04_seeds/03_estudiantes_docentes_esis_2025_2026.sql;
 SOURCE 04_seeds/04_docentes_esis_completo.sql;
 SOURCE 04_seeds/05_ambientes_horarios_esis_2026_II.sql;
 SOURCE 04_seeds/06_records_academicos_esis_realistas.sql;
+SOURCE 04_seeds/07_egresados_esis_completo.sql;
 
 -- 6. Verificación Automática de Consistencia
 SOURCE 05_verificacion/01_consistencia.sql;

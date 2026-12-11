@@ -77,7 +77,7 @@ return static function (Router $router): void {
     $router->post('/api/v1/schedules/validar-cruce-aula-docente', [ScheduleController::class, 'validarCruceAulaDocente']);
 
     // =========================================================================
-    // M05 & M06: MATRÍCULA TRANSACCIONAL, COLA EN VIVO Y LISTA DE ESPERA
+    // M05 & M06: MATRÍCULA TRANSACCIONAL Y LISTA DE ESPERA
     // =========================================================================
     $router->post('/api/v1/enrollment/registrar-completa', [EnrollmentController::class, 'registrarMatriculaCompleta']);
     $router->post('/api/v1/enrollment/pre-validar', [EnrollmentController::class, 'preValidar']);
@@ -89,16 +89,6 @@ return static function (Router $router): void {
     $router->post('/api/v1/enrollment/excepcion', [EnrollmentController::class, 'aplicarExcepcion']);
     $router->get('/api/v1/enrollment/consultar/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'consultarMatricula']);
     $router->get('/api/v1/enrollment/oferta/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'listarOfertaEstudiante']);
-
-    // Cola 1: Turnos de matrícula en vivo
-    $router->get('/api/v1/enrollment/cola/{idPeriodo}', [EnrollmentController::class, 'listarColaPeriodo']);
-    $router->post('/api/v1/enrollment/cola/ingresar', [EnrollmentController::class, 'ingresarCola']);
-    $router->post('/api/v1/enrollment/cola/priorizar', [EnrollmentController::class, 'priorizarCola']);
-    $router->post('/api/v1/enrollment/cola/atender-siguiente', [EnrollmentController::class, 'atenderSiguienteCola']);
-    $router->post('/api/v1/enrollment/cola/finalizar', [EnrollmentController::class, 'finalizarTurnoCola']);
-    $router->post('/api/v1/enrollment/cola/abandonar', [EnrollmentController::class, 'abandonarCola']);
-    $router->post('/api/v1/enrollment/cola/expirar', [EnrollmentController::class, 'expirarTurnosCola']);
-    $router->get('/api/v1/enrollment/cola/posicion/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'consultarPosicionCola']);
 
     // Cola 2: Lista de espera por sección llena
     $router->post('/api/v1/enrollment/espera/gestionar', [EnrollmentController::class, 'gestionarListaEspera']);

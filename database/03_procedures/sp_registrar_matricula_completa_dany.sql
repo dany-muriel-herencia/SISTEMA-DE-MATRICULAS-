@@ -361,15 +361,9 @@ proc_mat: BEGIN
         DELETE FROM tmp_secciones_matricula WHERE id_sec = v_id_seccion;
     END WHILE;
 
-    -- 6) Confirmar matrícula, cerrar turno en cola y auditar
+    -- 6) Confirmar matrícula y auditar
     SET v_total_cred = fn_calcular_creditos_matricula(p_id_matricula);
     UPDATE matriculas SET estado = 'CONFIRMADA', total_creditos = v_total_cred WHERE id_matricula = p_id_matricula;
-
-    UPDATE cola_matricula
-    SET estado_cola = 'FINALIZADO', hora_fin = NOW()
-    WHERE id_estudiante = p_id_estudiante
-      AND id_periodo    = p_id_periodo
-      AND estado_cola   IN ('EN_TURNO', 'EN_ESPERA');
 
     INSERT INTO auditoria (id_usuario, modulo, accion, tabla_afectada, id_registro, detalle)
     VALUES (
