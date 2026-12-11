@@ -11,8 +11,7 @@ use PDO;
 /**
  * Implementación MySQL PDO Nativa (0% ORM) para M05 & M06.
  * Invoca sp_registrar_matricula_completa, sp_retirar_curso_o_anular, sp_aplicar_excepcion_matricula,
- * sp_espera_gestionar, sp_cola_ingresar_o_priorizar, sp_cola_atender_o_finalizar,
- * sp_listar_oferta_estudiante, v_cola_matricula y v_lista_espera.
+ * sp_espera_gestionar, sp_listar_oferta_estudiante y v_lista_espera.
  */
 final class MySQLEnrollmentRepository implements EnrollmentRepositoryInterface
 {
@@ -193,55 +192,6 @@ final class MySQLEnrollmentRepository implements EnrollmentRepositoryInterface
             'estudiante' => $res['result_sets'][0][0] ?? null,
             'oferta' => $res['result_sets'][1] ?? [],
         ];
-    }
-
-    public function listarColaPeriodo(int $idPeriodo): array
-    {
-        $stmt = MySQLConnection::getConnection()->prepare(
-            'SELECT * FROM v_cola_matricula WHERE id_periodo = :id_periodo ORDER BY FIELD(estado_cola, \'EN_TURNO\', \'EN_ESPERA\', \'FINALIZADO\', \'ABANDONADO\'), priorizado DESC, posicion ASC'
-        );
-        $stmt->execute([':id_periodo' => $idPeriodo]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
-
-    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): array
-    {
-        $res = MySQLConnection::callStoredProcedure(
-            'CALL sp_cola_ingresar_o_priorizar(?, ?, ?, @p_posicion, @p_codigo_resp, @p_mensaje)',
-            [$idEstudiante, $idPeriodo, $idAdmin],
-            [
-                'posicion' => '@p_posicion',
-                'codigo' => '@p_codigo_resp',
-                'mensaje' => '@p_mensaje',
-            ]
-        );
-        return $res['out'];
-    }
-
-    public function gestionarTurnoCola(
-        string $accion,
-        ?int $idPeriodo,
-        ?int $idCola = null,
-        ?int $idEstudiante = null,
-        ?int $paramNum = null
-    ): array {
-        $res = MySQLConnection::callStoredProcedure(
-            'CALL sp_cola_atender_o_finalizar(?, ?, ?, ?, ?, @p_id_resultado, @p_id_est_out, @p_codigo_resp, @p_mensaje)',
-            [strtoupper(trim($accion)), $idPeriodo, $idCola, $idEstudiante, $paramNum],
-            [
-                'idResultado' => '@p_id_resultado',
-                'idEstudiante' => '@p_id_est_out',
-                'codigo' => '@p_codigo_resp',
-                'mensaje' => '@p_mensaje',
-            ]
-        );
-        return $res['out'];
-    }
-
-    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array
-    {
-        $res = MySQLConnection::callStoredProcedure('CALL sp_consultar_posicion_cola(?, ?)', [$idEstudiante, $idPeriodo]);
-        return $res['rows'][0] ?? null;
     }
 
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): array

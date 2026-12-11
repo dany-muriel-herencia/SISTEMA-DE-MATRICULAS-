@@ -8,7 +8,7 @@ use App\Application\DTOs\SpResult;
 use App\Domain\Repositories\EnrollmentRepositoryInterface;
 
 /**
- * Casos de Uso del Motor Transaccional de Matrícula, Cola 1 y Cola 2 (M05 / M06).
+ * Casos de Uso del Motor Transaccional de Matrícula y Lista de Espera (M05 / M06).
  */
 final class EnrollmentUseCase
 {
@@ -135,41 +135,6 @@ final class EnrollmentUseCase
     public function listarOfertaEstudiante(int $idEstudiante, int $idPeriodo): array
     {
         return $this->repo->listarOfertaEstudiante($idEstudiante, $idPeriodo);
-    }
-
-    public function listarColaPeriodo(int $idPeriodo): array
-    {
-        return $this->repo->listarColaPeriodo($idPeriodo);
-    }
-
-    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): SpResult
-    {
-        return SpResult::fromOut($this->repo->ingresarOPriorizarCola($idEstudiante, $idPeriodo, $idAdmin));
-    }
-
-    public function atenderSiguienteCola(int $idPeriodo, int $maxEnTurno = 30): SpResult
-    {
-        return SpResult::fromOut($this->repo->gestionarTurnoCola('ATENDER', $idPeriodo, null, null, $maxEnTurno));
-    }
-
-    public function finalizarTurnoCola(int $idCola): SpResult
-    {
-        return SpResult::fromOut($this->repo->gestionarTurnoCola('FINALIZAR', null, $idCola, null, null));
-    }
-
-    public function abandonarCola(int $idEstudiante, int $idPeriodo): SpResult
-    {
-        return SpResult::fromOut($this->repo->gestionarTurnoCola('ABANDONAR', $idPeriodo, null, $idEstudiante, null));
-    }
-
-    public function expirarTurnosCola(int $idPeriodo, int $minutos = 15): SpResult
-    {
-        return SpResult::fromOut($this->repo->gestionarTurnoCola('EXPIRAR', $idPeriodo, null, null, $minutos));
-    }
-
-    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array
-    {
-        return $this->repo->consultarPosicionCola($idEstudiante, $idPeriodo);
     }
 
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): SpResult

@@ -39,37 +39,4 @@ BEGIN
     ORDER BY c.codigo_curso;
 END$$
 
-DROP PROCEDURE IF EXISTS sp_consultar_vacantes$$
-CREATE PROCEDURE sp_consultar_vacantes(
-    IN p_id_periodo SMALLINT UNSIGNED
-)
-BEGIN
-    SELECT 
-        s.id_seccion, p.codigo_periodo, c.codigo_curso, c.nombre AS curso, c.creditos,
-        s.codigo_seccion, s.turno, a.codigo_aula, a.nombre AS aula,
-        CONCAT(ud.apellidos, ', ', ud.nombres) AS docente,
-        s.vacantes_total, s.vacantes_extra, s.vacantes_ocupadas,
-        fn_vacantes_disponibles(s.id_seccion) AS vacantes_libres,
-        CASE 
-            WHEN fn_vacantes_disponibles(s.id_seccion) IS NULL THEN 'NO_EXISTE'
-            WHEN fn_vacantes_disponibles(s.id_seccion) = 0 THEN 'LLENA'
-            ELSE 'DISPONIBLE'
-        END AS disponibilidad,
-        (SELECT COUNT(*) FROM lista_espera_seccion le
-          WHERE le.id_seccion = s.id_seccion AND le.estado = 'EN_ESPERA') AS personas_en_espera
-    FROM secciones s
-    JOIN periodos_academicos p ON p.id_periodo = s.id_periodo
-    JOIN cursos c ON c.id_curso = s.id_curso
-    JOIN aulas a ON a.id_aula = s.id_aula
-    JOIN usuarios ud ON ud.id_usuario = s.id_docente
-    WHERE s.id_periodo = p_id_periodo
-    ORDER BY c.codigo_curso, s.codigo_seccion;
-END$$
-
 DELIMITER ;
-
--- (Opcional) Evento que libera turnos vencidos cada minuto.
--- Requiere: SET GLOBAL event_scheduler = ON;
--- CREATE EVENT IF NOT EXISTS ev_expirar_turnos
--- ON SCHEDULE EVERY 1 MINUTE
--- DO CALL sp_expirar_turnos_cola(2, 15, @total);

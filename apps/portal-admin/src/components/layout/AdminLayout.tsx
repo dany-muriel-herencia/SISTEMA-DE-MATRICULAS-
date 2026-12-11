@@ -60,7 +60,7 @@ const MODULES: NavModule[] = [
     path: '/matricula',
     label: '4. Matrículas (Admin)',
     breadcrumbSection: 'Matrículas',
-    breadcrumbTitle: 'Cola en Vivo, Vacantes y Matrícula Manual',
+    breadcrumbTitle: 'Vacantes, Lista de Espera y Matrícula Manual',
     icon: <ClipboardCheck className="w-[18px] h-[18px] shrink-0" />,
   },
   {
@@ -92,7 +92,7 @@ const MODULES: NavModule[] = [
     path: '/rectificacion',
     label: '8. Rectificación',
     breadcrumbSection: 'Matrículas',
-    breadcrumbTitle: 'Rectificación de Matrícula (Cola 3 FIFO)',
+    breadcrumbTitle: 'Estación de Rectificación de Matrícula',
     icon: <FileEdit className="w-[18px] h-[18px] shrink-0" />,
   },
 ];

@@ -27,6 +27,7 @@ import type {
   FacultadEscuelaRow,
   FichaMedica,
   KardexResponse,
+  MallaCursoRow,
   PlanEstudioRow,
 } from '../../types/modules';
 import { KpiCard } from '../../components/ui/KpiCard';
@@ -108,10 +109,13 @@ export const EstudiantesView: React.FC = () => {
 
   // Drawer Kárdex + Ficha Médica
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'kardex' | 'ficha'>('kardex');
+  const [drawerTab, setDrawerTab] = useState<'kardex' | 'gestion' | 'ficha'>('kardex');
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [kardex, setKardex] = useState<KardexResponse | null>(null);
   const [fichaMedica, setFichaMedica] = useState<FichaMedica | null>(null);
+  const [drawerMalla, setDrawerMalla] = useState<MallaCursoRow[]>([]);
+  const [drawerCicloFilter, setDrawerCicloFilter] = useState<string>('ALL');
+  const [savingHistCourseId, setSavingHistCourseId] = useState<number | null>(null);
 
   // Modal Alta/Edición Estudiante
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -224,21 +228,51 @@ export const EstudiantesView: React.FC = () => {
 
   const openKardexDrawer = async (est: EstudianteRow) => {
     setDrawerTab('kardex');
+    setDrawerCicloFilter('ALL');
     setDrawerOpen(true);
     setDrawerLoading(true);
     setKardex(null);
     setFichaMedica(null);
+    setDrawerMalla([]);
     try {
-      const [resK, resF] = await Promise.all([
+      const [resK, resF, resM] = await Promise.all([
         api.get<ApiResponse<KardexResponse>>(`/students/${est.id_estudiante}/kardex`),
         api.get<ApiResponse<FichaMedica | null>>(`/students/${est.id_estudiante}/ficha-medica`),
+        api.get<ApiResponse<MallaCursoRow[]>>(`/academic/planes/${est.id_plan}/malla`),
       ]);
       if (resK.data?.ok && resK.data.data) setKardex(resK.data.data);
       if (resF.data?.ok) setFichaMedica(resF.data.data ?? null);
+      if (resM.data?.ok && resM.data.data) setDrawerMalla(resM.data.data);
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo obtener el kárdex del estudiante.'), 'error');
     } finally {
       setDrawerLoading(false);
+    }
+  };
+
+  const handleUpdateCourseHistory = async (
+    idCurso: number,
+    estado: 'APROBADO' | 'DESAPROBADO' | 'PENDIENTE',
+    notaFinal?: number
+  ) => {
+    if (!kardex) return;
+    setSavingHistCourseId(idCurso);
+    try {
+      const { data } = await api.post<ApiResponse>(`/students/${kardex.id_estudiante}/historial`, {
+        idCurso,
+        estado,
+        notaFinal,
+      });
+      showToast(data.message || 'Historial actualizado.', 'success');
+      const resK = await api.get<ApiResponse<KardexResponse>>(
+        `/students/${kardex.id_estudiante}/kardex`
+      );
+      if (resK.data?.ok && resK.data.data) setKardex(resK.data.data);
+      await loadData();
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo actualizar el historial del curso.'), 'error');
+    } finally {
+      setSavingHistCourseId(null);
     }
   };
 
@@ -916,6 +950,18 @@ export const EstudiantesView: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={() => setDrawerTab('gestion')}
+                className={`pb-2.5 border-b-2 transition-colors flex items-center gap-1.5 ${
+                  drawerTab === 'gestion'
+                    ? 'border-[#0A2540] text-[#0A2540]'
+                    : 'border-transparent text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                Aprobados / Jalados ({drawerMalla.length})
+              </button>
+              <button
+                type="button"
                 onClick={() => setDrawerTab('ficha')}
                 className={`pb-2.5 border-b-2 transition-colors flex items-center gap-1.5 ${
                   drawerTab === 'ficha'
@@ -982,6 +1028,134 @@ export const EstudiantesView: React.FC = () => {
                     )}
                   </tbody>
                 </table>
+              </div>
+            ) : drawerTab === 'gestion' ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
+                  <span className="text-slate-600">
+                    Marca cursos como <strong>Aprobado</strong>, <strong>Jalado</strong> o{' '}
+                    <strong>Pendiente</strong> para simular arrastres y prerrequisitos.
+                  </span>
+                  <select
+                    value={drawerCicloFilter}
+                    onChange={(e) => setDrawerCicloFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
+                  >
+                    <option value="ALL">Todos los Ciclos</option>
+                    {Array.from(new Set(drawerMalla.map((c) => c.ciclo)))
+                      .sort((a, b) => a - b)
+                      .map((c) => (
+                        <option key={c} value={String(c)}>
+                          Ciclo {c}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-500 border-b border-slate-200 sticky top-0">
+                      <tr>
+                        <th className="py-2.5 px-3">Ciclo / Curso</th>
+                        <th className="py-2.5 px-2 text-center">Estado Actual</th>
+                        <th className="py-2.5 px-3 text-right">Marcar Como</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {drawerMalla
+                        .filter(
+                          (c) => drawerCicloFilter === 'ALL' || String(c.ciclo) === drawerCicloFilter
+                        )
+                        .map((c) => {
+                          const matches = (kardex.historial ?? []).filter(
+                            (h) => h.codigo_curso === c.codigo_curso
+                          );
+                          const approvedRow = matches.find(
+                            (h) =>
+                              h.estado === 'CONVALIDADO' ||
+                              (h.estado === 'INSCRITO' &&
+                                h.nota_final !== null &&
+                                h.nota_final !== undefined &&
+                                Number(h.nota_final) >= 10.5)
+                          );
+                          const failedRow = matches.find(
+                            (h) =>
+                              h.estado === 'INSCRITO' &&
+                              h.nota_final !== null &&
+                              h.nota_final !== undefined &&
+                              Number(h.nota_final) < 10.5
+                          );
+                          const currentStatus = approvedRow
+                            ? 'APROBADO'
+                            : failedRow
+                            ? 'DESAPROBADO'
+                            : 'PENDIENTE';
+                          const busy = savingHistCourseId === c.id_curso;
+
+                          return (
+                            <tr key={c.id_curso} className="hover:bg-slate-50">
+                              <td className="py-2.5 px-3">
+                                <div className="font-mono text-[10px] font-bold text-blue-700">
+                                  Ciclo {c.ciclo} · {c.codigo_curso} ({c.creditos} cr.)
+                                </div>
+                                <div className="font-bold text-slate-900">{c.curso}</div>
+                              </td>
+                              <td className="py-2.5 px-2 text-center">
+                                {currentStatus === 'APROBADO' ? (
+                                  <Badge color="emerald">
+                                    Aprobado{' '}
+                                    {approvedRow?.nota_final != null
+                                      ? `(${Number(approvedRow.nota_final).toFixed(0)})`
+                                      : ''}
+                                  </Badge>
+                                ) : currentStatus === 'DESAPROBADO' ? (
+                                  <Badge color="rose">
+                                    Jalado ({Number(failedRow?.nota_final ?? 8).toFixed(0)})
+                                  </Badge>
+                                ) : (
+                                  <Badge color="slate">Pendiente</Badge>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right">
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handleUpdateCourseHistory(c.id_curso, 'APROBADO', 14)
+                                    }
+                                    className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold disabled:opacity-50"
+                                  >
+                                    Aprobar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handleUpdateCourseHistory(c.id_curso, 'DESAPROBADO', 8)
+                                    }
+                                    className="px-2 py-1 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[10px] font-bold disabled:opacity-50"
+                                  >
+                                    Jalar (08)
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void handleUpdateCourseHistory(c.id_curso, 'PENDIENTE')
+                                    }
+                                    className="px-2 py-1 rounded border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 text-[10px] font-bold disabled:opacity-50"
+                                  >
+                                    Pendiente
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">

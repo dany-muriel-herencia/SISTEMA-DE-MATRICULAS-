@@ -1,65 +1,42 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  BarChart3,
   Building2,
   FileEdit,
   RefreshCw,
-  UserCheck,
-  Hourglass,
-  Timer,
-  AlertOctagon,
-  Zap,
   CheckCircle2,
   PlusCircle,
-  Search,
   Loader2,
   ShieldAlert,
   Trash2,
-  UserPlus,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
 import { useToastStore } from '../../store/toastStore';
 import type { ApiResponse } from '../../types/api';
 import type {
-  ColaMatriculaRow,
   EstudianteRow,
   MatriculaConsultaResponse,
   OfertaEstudianteResponse,
   SeccionVacanteRow,
 } from '../../types/modules';
-import { KpiCard } from '../../components/ui/KpiCard';
-import { Badge, type BadgeColor } from '../../components/ui/Badge';
+import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
 
-type TabMat = 'cola' | 'vacantes' | 'manual';
+type TabMat = 'vacantes' | 'manual';
 
 const BuildingIcon = Building2;
-
-function colaStatusColor(est: string): BadgeColor {
-  if (est === 'EN_TURNO') return 'emerald';
-  if (est === 'EN_ESPERA') return 'amber';
-  if (est === 'FINALIZADO') return 'blue';
-  return 'slate';
-}
 
 export const CentroMatriculaView: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
   const { selectedPeriodoId, periodos } = usePeriodStore();
   const idPeriodo = selectedPeriodoId ?? periodos[0]?.id_periodo ?? 2;
 
-  const [activeTab, setActiveTab] = useState<TabMat>('cola');
+  const [activeTab, setActiveTab] = useState<TabMat>('vacantes');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const [cola, setCola] = useState<ColaMatriculaRow[]>([]);
   const [vacantes, setVacantes] = useState<SeccionVacanteRow[]>([]);
   const [estudiantes, setEstudiantes] = useState<EstudianteRow[]>([]);
-
-  // Filtros Cola 1
-  const [colaSearch, setColaSearch] = useState('');
-  const [ingresarModalOpen, setIngresarModalOpen] = useState(false);
-  const [ingresarEstId, setIngresarEstId] = useState<number>(0);
 
   // Filtros Vacantes
   const [vacCiclo, setVacCiclo] = useState('ALL');
@@ -94,18 +71,15 @@ export const CentroMatriculaView: React.FC = () => {
   const loadBase = useCallback(async () => {
     setLoading(true);
     try {
-      const [rCola, rVac, rEst] = await Promise.all([
-        api.get<ApiResponse<ColaMatriculaRow[]>>(`/enrollment/cola/${idPeriodo}`),
+      const [rVac, rEst] = await Promise.all([
         api.get<ApiResponse<SeccionVacanteRow[]>>(`/schedules/vacantes/${idPeriodo}`),
         api.get<ApiResponse<EstudianteRow[]>>('/students'),
       ]);
 
-      if (rCola.data?.ok && rCola.data.data) setCola(rCola.data.data);
       if (rVac.data?.ok && rVac.data.data) setVacantes(rVac.data.data);
       if (rEst.data?.ok && rEst.data.data) {
         setEstudiantes(rEst.data.data);
         if (rEst.data.data.length > 0) {
-          setIngresarEstId((prev) => prev || rEst.data.data![0].id_estudiante);
           setManualEstId((prev) => prev || rEst.data.data![0].id_estudiante);
         }
       }
@@ -151,32 +125,6 @@ export const CentroMatriculaView: React.FC = () => {
     }
   }, [activeTab, manualEstId, loadManualStudent]);
 
-  // KPIs Cola 1 & Vacantes
-  const kpis = useMemo(() => {
-    const enTurno = cola.filter((c) => c.estado_cola === 'EN_TURNO').length;
-    const enEspera = cola.filter((c) => c.estado_cola === 'EN_ESPERA').length;
-    const activos = cola.filter(
-      (c) => c.estado_cola === 'EN_TURNO' || c.estado_cola === 'EN_ESPERA'
-    );
-    const promMin = activos.length
-      ? Math.round(activos.reduce((s, c) => s + Number(c.minutos_espera || 0), 0) / activos.length)
-      : 0;
-    const criticos = vacantes.filter(
-      (v) => v.semaforo_vacantes === 'CRITICO' || v.semaforo_vacantes === 'LLENA'
-    ).length;
-    return { enTurno, enEspera, promMin, criticos };
-  }, [cola, vacantes]);
-
-  const filteredCola = useMemo(() => {
-    const q = colaSearch.trim().toLowerCase();
-    if (!q) return cola;
-    return cola.filter(
-      (c) =>
-        c.codigo_universitario.toLowerCase().includes(q) ||
-        c.estudiante.toLowerCase().includes(q)
-    );
-  }, [cola, colaSearch]);
-
   const filteredVacantes = useMemo(() => {
     const q = vacQuery.trim().toLowerCase();
     return vacantes.filter((v) => {
@@ -189,32 +137,6 @@ export const CentroMatriculaView: React.FC = () => {
       );
     });
   }, [vacantes, vacCiclo, vacQuery]);
-
-  // Acciones Cola 1
-  const runColaAction = async (fn: () => Promise<string>) => {
-    setBusy(true);
-    try {
-      const msg = await fn();
-      showToast(msg, 'success');
-      await loadBase();
-    } catch (err) {
-      showToast(extractApiError(err, 'No se pudo ejecutar la operación en cola.'), 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleIngresarCola = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await runColaAction(async () => {
-      const { data } = await api.post<ApiResponse>('/enrollment/cola/ingresar', {
-        idEstudiante: ingresarEstId,
-        idPeriodo,
-      });
-      setIngresarModalOpen(false);
-      return data.message || 'Estudiante ingresado/priorizado en cola.';
-    });
-  };
 
   // Ampliar vacantes + promover espera
   const handleAmpliarVacantes = async (e: React.FormEvent) => {
@@ -382,7 +304,7 @@ export const CentroMatriculaView: React.FC = () => {
               <Badge color="blue">CU-37 al CU-46</Badge>
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Monitoreo en vivo de Cola 1 FIFO, semáforo de vacantes + Cola 2 de espera y registro manual con excepciones RD.
+              Semáforo de vacantes en tiempo real, promoción de Lista de Espera (Cola 2) y registro manual con excepciones RD.
             </p>
           </div>
           <button
@@ -399,18 +321,6 @@ export const CentroMatriculaView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
           <button
             type="button"
-            onClick={() => setActiveTab('cola')}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${
-              activeTab === 'cola'
-                ? 'bg-blue-700 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <BarChart3 className="w-4 h-4" />
-            1. Monitoreo y Cola en Vivo (CU-37 al 41)
-          </button>
-          <button
-            type="button"
             onClick={() => setActiveTab('vacantes')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition ${
               activeTab === 'vacantes'
@@ -419,7 +329,7 @@ export const CentroMatriculaView: React.FC = () => {
             }`}
           >
             <BuildingIcon className="w-4 h-4" />
-            2. Consulta y Gestión de Vacantes (CU-42, 43)
+            1. Consulta y Gestión de Vacantes (CU-42, 43)
           </button>
           <button
             type="button"
@@ -431,7 +341,7 @@ export const CentroMatriculaView: React.FC = () => {
             }`}
           >
             <FileEdit className="w-4 h-4" />
-            3. Matrícula Manual y Excepciones (CU-44 al 46)
+            2. Matrícula Manual y Excepciones (CU-44 al 46)
             <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-emerald-500 text-white">
               Admin
             </span>
@@ -439,230 +349,7 @@ export const CentroMatriculaView: React.FC = () => {
         </div>
       </div>
 
-      {/* TAB 1: COLA EN VIVO */}
-      {activeTab === 'cola' && (
-        <div className="space-y-5">
-          {/* Banner de Jornada */}
-          <div className="bg-[#0A2540] text-white rounded-xl p-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-l-4 border-[#D4AF37] shadow-sm">
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold">Jornada de Matrícula • Periodo #{idPeriodo}</h2>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-[#D4AF37] text-[#0A2540]">
-                  PRIORIDAD PPA / FIFO
-                </span>
-              </div>
-              <p className="text-xs text-slate-300 mt-1">
-                Control de turnos sincrónicos sobre <code className="font-mono">v_cola_matricula</code>{' '}
-                y atención automática ordenada.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setIngresarModalOpen(true)}
-                className="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold text-xs px-3 py-2 rounded-lg flex items-center gap-1.5"
-              >
-                <UserPlus className="w-4 h-4 text-[#D4AF37]" />
-                + Ingresar a Cola
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runColaAction(async () => {
-                    const { data } = await api.post<ApiResponse>(
-                      '/enrollment/cola/atender-siguiente',
-                      { idPeriodo, maxEnTurno: 30 }
-                    );
-                    return data.message || 'Siguiente estudiante llamado a turno.';
-                  })
-                }
-                className="bg-[#D4AF37] hover:bg-amber-400 text-[#0A2540] font-extrabold text-xs px-3.5 py-2 rounded-lg flex items-center gap-1.5"
-              >
-                <Zap className="w-4 h-4" />
-                Atender Siguiente Turno
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  runColaAction(async () => {
-                    const { data } = await api.post<ApiResponse>('/enrollment/cola/expirar', {
-                      idPeriodo,
-                      minutos: 15,
-                    });
-                    return data.message || 'Turnos expirados procesados.';
-                  })
-                }
-                className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-3 py-2 rounded-lg"
-              >
-                Expirar &gt;15m
-              </button>
-            </div>
-          </div>
-
-          {/* 4 KPIs reales */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard
-              label="En Turno Activo (CU-37)"
-              value={kpis.enTurno}
-              accent="blue"
-              icon={<UserCheck className="w-5 h-5" />}
-              subtext={<span>Atendiendo en matrícula</span>}
-            />
-            <KpiCard
-              label="En Espera en Cola (CU-38)"
-              value={kpis.enEspera}
-              accent="amber"
-              icon={<Hourglass className="w-5 h-5" />}
-              subtext={<span>Orden FIFO / Priorizados</span>}
-            />
-            <KpiCard
-              label="Tiempo Medio Espera"
-              value={`${kpis.promMin} min`}
-              accent="emerald"
-              icon={<Timer className="w-5 h-5" />}
-              subtext={<span>Calculado desde hora_ingreso</span>}
-            />
-            <KpiCard
-              label="Secciones Críticas (<20%)"
-              value={kpis.criticos}
-              accent="rose"
-              icon={<AlertOctagon className="w-5 h-5" />}
-              subtext={
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('vacantes')}
-                  className="text-blue-700 font-bold hover:underline"
-                >
-                  Gestionar vacantes →
-                </button>
-              }
-            />
-          </div>
-
-          {/* Tabla Cola Ordenada */}
-          <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[#0A2540]">
-                  Cola Sincrónica de Matrícula (v_cola_matricula)
-                </h3>
-                <Badge color="blue">{filteredCola.length} registros</Badge>
-              </div>
-              <div className="relative w-full sm:w-72">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={colaSearch}
-                  onChange={(e) => setColaSearch(e.target.value)}
-                  placeholder="Buscar por código o nombre..."
-                  className="w-full pl-9 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-slate-100/70 text-slate-700 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="py-3 px-4 text-center">Pos.</th>
-                    <th className="py-3 px-4">Estudiante & Código</th>
-                    <th className="py-3 px-4 text-center">PPA Anterior</th>
-                    <th className="py-3 px-4 text-center">Ingreso / Espera</th>
-                    <th className="py-3 px-4 text-center">Estado</th>
-                    <th className="py-3 px-4 text-right">Acción Administrativa</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filteredCola.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-10 text-center text-slate-500">
-                        No hay estudiantes registrados en la cola de este periodo.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredCola.map((c) => (
-                      <tr key={c.id_cola} className="hover:bg-slate-50">
-                        <td className="py-3 px-4 text-center font-mono font-extrabold text-blue-700">
-                          #{c.posicion}
-                          {c.priorizado === 1 && (
-                            <span className="block text-[9px] text-amber-700 font-black">
-                              PRIORIZADO
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span className="font-bold text-slate-900 block">{c.estudiante}</span>
-                          <span className="font-mono text-[11px] text-slate-500">
-                            {c.codigo_universitario}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-center font-mono font-bold">
-                          {c.promedio_semestre_anterior ?? '—'}
-                        </td>
-                        <td className="py-3 px-4 text-center font-mono text-slate-600">
-                          <div>{c.hora_ingreso?.slice(11, 16) || '—'}</div>
-                          <div className="text-[10px] text-slate-400">
-                            {c.minutos_espera} min
-                          </div>
-                        </td>
-                        <td className="py-3 px-4 text-center">
-                          <Badge color={colaStatusColor(c.estado_cola)} dot>
-                            {c.estado_cola}
-                          </Badge>
-                        </td>
-                        <td className="py-3 px-4 text-right space-x-1.5">
-                          {c.estado_cola === 'EN_ESPERA' && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runColaAction(async () => {
-                                  const { data } = await api.post<ApiResponse>(
-                                    '/enrollment/cola/priorizar',
-                                    { idEstudiante: c.id_estudiante, idPeriodo }
-                                  );
-                                  return data.message || 'Turno priorizado.';
-                                })
-                              }
-                              className="px-2.5 py-1 rounded bg-[#0A2540] hover:bg-[#123963] text-white font-bold text-[11px] inline-flex items-center gap-1"
-                            >
-                              <Zap className="w-3 h-3 text-[#D4AF37]" />
-                              Priorizar
-                            </button>
-                          )}
-                          {(c.estado_cola === 'EN_TURNO' || c.estado_cola === 'EN_ESPERA') && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                runColaAction(async () => {
-                                  const { data } = await api.post<ApiResponse>(
-                                    '/enrollment/cola/finalizar',
-                                    { idCola: c.id_cola }
-                                  );
-                                  return data.message || 'Turno finalizado.';
-                                })
-                              }
-                              className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 text-slate-700 font-semibold text-[11px]"
-                            >
-                              Finalizar
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: VACANTES Y LISTA DE ESPERA */}
+      {/* TAB 1: VACANTES Y LISTA DE ESPERA */}
       {activeTab === 'vacantes' && (
         <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-slate-100">
@@ -1135,47 +822,6 @@ export const CentroMatriculaView: React.FC = () => {
           )}
         </div>
       )}
-
-      {/* Modal Ingresar a Cola */}
-      <Modal
-        open={ingresarModalOpen}
-        onClose={() => setIngresarModalOpen(false)}
-        title="Ingresar / Priorizar Estudiante en Cola 1"
-        accent="navy"
-      >
-        <form onSubmit={handleIngresarCola} className="space-y-4 text-xs">
-          <div>
-            <label className="block font-semibold text-slate-700 mb-1">Estudiante *</label>
-            <select
-              value={ingresarEstId}
-              onChange={(e) => setIngresarEstId(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
-            >
-              {estudiantes.map((e) => (
-                <option key={e.id_estudiante} value={e.id_estudiante}>
-                  {e.codigo_universitario} - {e.estudiante}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={() => setIngresarModalOpen(false)}
-              className="px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={busy}
-              className="px-5 py-2 bg-[#0A2540] text-white font-bold rounded-lg"
-            >
-              Ingresar a Cola
-            </button>
-          </div>
-        </form>
-      </Modal>
 
       {/* Modal Ampliar Cupos */}
       <Modal

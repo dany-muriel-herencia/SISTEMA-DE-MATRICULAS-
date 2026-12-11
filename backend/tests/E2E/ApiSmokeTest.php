@@ -89,7 +89,6 @@ $gets = [
     'Reporting morosos' => ["reporting/morosos/{$periodoId}", fn($d) => is_array($d)],
     'Academic facultades' => ['academic/facultades', fn($d) => is_array($d)],
     'Students listado' => ['students', fn($d) => is_array($d)],
-    'Enrollment cola' => ["enrollment/cola/{$periodoId}", fn($d) => is_array($d)],
 ];
 $firstSeccion = 0;
 foreach ($gets as $label => [$path, $validator]) {

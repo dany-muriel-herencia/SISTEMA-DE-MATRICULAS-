@@ -18,11 +18,24 @@ CREATE PROCEDURE sp_listar_oferta_estudiante(
     IN p_id_periodo    SMALLINT UNSIGNED
 )
 BEGIN
-    DECLARE v_id_plan SMALLINT UNSIGNED DEFAULT NULL;
+    DECLARE v_id_plan        SMALLINT UNSIGNED DEFAULT NULL;
+    DECLARE v_ciclo_actual   TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_semestre_per   TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_objetivo TINYINT UNSIGNED DEFAULT 1;
+    DECLARE v_ciclo_max      TINYINT UNSIGNED DEFAULT 3;
 
-    SELECT id_plan INTO v_id_plan
+    SELECT id_plan, ciclo_actual
+    INTO v_id_plan, v_ciclo_actual
     FROM estudiantes
     WHERE id_estudiante = p_id_estudiante;
+
+    SELECT COALESCE(semestre, 1)
+    INTO v_semestre_per
+    FROM periodos_academicos
+    WHERE id_periodo = p_id_periodo;
+
+    SET v_ciclo_objetivo = IF((v_ciclo_actual % 2) = (v_semestre_per % 2), v_ciclo_actual, LEAST(v_ciclo_actual + 1, 10));
+    SET v_ciclo_max      = LEAST(v_ciclo_objetivo + 2, 10);
 
     -- Result Set 1: Cabecera de matrícula y datos del alumno para Constancia QR
     SELECT
@@ -36,11 +49,17 @@ BEGIN
         pe.codigo_plan,
         pe.nombre_plan,
         e.ciclo_actual,
+        v_ciclo_objetivo AS ciclo_objetivo,
+        v_ciclo_max AS ciclo_max_adelanto,
         e.estado_academico,
         e.promedio_semestre_anterior,
+        e.promedio_ponderado,
+        e.creditos_aprobados,
         pa.codigo_periodo,
         pa.anio,
         pa.semestre,
+        fn_creditos_ciclo_base(e.id_estudiante, p_id_periodo) AS creditos_base_ciclo,
+        fn_creditos_adicionales(e.id_estudiante, p_id_periodo) AS creditos_bono_merito,
         fn_creditos_permitidos(e.id_estudiante, p_id_periodo) AS creditos_permitidos,
         m.id_matricula,
         m.nro_constancia,
@@ -143,6 +162,7 @@ BEGIN
     LEFT JOIN horarios_seccion h    ON h.id_seccion = s.id_seccion
     WHERE s.id_periodo = p_id_periodo
       AND c.activo = 1
+      AND mc.ciclo <= v_ciclo_max
     GROUP BY
         s.id_seccion,
         s.id_periodo,

@@ -156,8 +156,8 @@ BEGIN
 END$$
 
 -- ---- 5. fn_validar_limite_creditos ------------------------------------------
--- 1 si total_creditos + nuevos <= límite base + creditos_adicionales; 0 si excede
--- o si la matrícula no existe.
+-- 1 si total_creditos + nuevos <= créditos base del ciclo + creditos_adicionales;
+-- 0 si excede o si la matrícula no existe.
 DROP FUNCTION IF EXISTS fn_validar_limite_creditos$$
 CREATE FUNCTION fn_validar_limite_creditos(
     p_id_matricula    INT UNSIGNED,
@@ -167,11 +167,13 @@ RETURNS TINYINT(1)
 NOT DETERMINISTIC
 READS SQL DATA
 BEGIN
+    DECLARE v_id_estudiante        INT UNSIGNED DEFAULT NULL;
+    DECLARE v_id_periodo           SMALLINT UNSIGNED DEFAULT NULL;
     DECLARE v_total_creditos       TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_creditos_adicionales TINYINT UNSIGNED DEFAULT 0;
 
-    SELECT total_creditos, creditos_adicionales
-    INTO v_total_creditos, v_creditos_adicionales
+    SELECT id_estudiante, id_periodo, total_creditos, creditos_adicionales
+    INTO v_id_estudiante, v_id_periodo, v_total_creditos, v_creditos_adicionales
     FROM matriculas
     WHERE id_matricula = p_id_matricula;
 
@@ -180,7 +182,7 @@ BEGIN
     END IF;
 
     IF (CAST(v_total_creditos AS UNSIGNED) + CAST(p_creditos_nuevos AS UNSIGNED))
-       <= (CAST(fn_limite_creditos_base() AS UNSIGNED) + CAST(v_creditos_adicionales AS UNSIGNED)) THEN
+       <= (CAST(fn_creditos_ciclo_base(v_id_estudiante, v_id_periodo) AS UNSIGNED) + CAST(v_creditos_adicionales AS UNSIGNED)) THEN
         RETURN 1;
     END IF;
 

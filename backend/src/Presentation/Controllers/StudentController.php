@@ -9,6 +9,7 @@ use App\Infrastructure\Persistence\Repositories\MySQLStudentRepository;
 use App\Presentation\Http\ApiResponse;
 use App\Presentation\Http\Router;
 use App\Presentation\Middleware\AuthMiddleware;
+use App\Presentation\Validators\RequestValidator;
 
 final class StudentController
 {
@@ -99,6 +100,21 @@ final class StudentController
 
         $body = Router::getJsonBody();
         $spRes = $this->useCase()->aplicarResolucion((int)$idEstudiante, $body, (int)$auth['idUsuario']);
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function registrarHistorialCurso(string $idEstudiante): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $body['idCurso'] = RequestValidator::positiveInt($body, 'idCurso');
+        $body['estado'] = RequestValidator::nonEmptyString($body, 'estado');
+
+        $spRes = $this->useCase()->registrarHistorialCurso((int)$idEstudiante, $body, (int)$auth['idUsuario']);
         ApiResponse::fromSpResult($spRes);
     }
 }
