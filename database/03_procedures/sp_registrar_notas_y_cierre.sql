@@ -164,6 +164,13 @@ proc_notas_cierre: BEGIN
             LEAVE proc_notas_cierre;
         END IF;
 
+        IF v_estado_per <> 'ACTIVO' THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'PERIODO_NO_ACTIVO';
+            SET p_mensaje     = 'Solo se puede cerrar un período académico en estado ACTIVO.';
+            LEAVE proc_notas_cierre;
+        END IF;
+
         SET v_fin_cursor = 0;
         OPEN cur_cierre_estudiantes;
         bucle_cierre: LOOP

@@ -221,7 +221,6 @@ $stuRepo = new class implements StudentRepositoryInterface {
     public function obtenerFichaMedica(int $idEstudiante): ?array { return ['apto_medico' => 1]; }
     public function guardarEstudianteFicha(array $p, int $idAdmin): array { $this->saved = $p; return ['idResultado' => 15, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
     public function aplicarResolucion(array $p, int $idAdmin): array { return ['idResolucion' => 3, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
-    public function registrarHistorialCurso(int $idEstudiante, int $idCurso, string $estadoHistorial, ?float $notaFinal, int $idAdmin): array { return ['codigo' => 'EXITO', 'mensaje' => 'OK']; }
 };
 $stuUc = new StudentUseCase($stuRepo);
 $sRes = $stuUc->guardarEstudianteFicha(['email' => 'e@unjbg.edu.pe', 'password' => 'Est123*', 'nombres' => 'N', 'apellidos' => 'A', 'dni' => '70000001', 'idEscuela' => 1, 'idPlan' => 1], 1);
@@ -281,20 +280,27 @@ $enrRepo = new class implements EnrollmentRepositoryInterface {
     public function preValidarMatricula(int $idEstudiante, int $idPeriodo, ?int $idMatricula = null, ?int $idSeccion = null, ?int $idCurso = null): array { return ['creditosPermitidos' => 26]; }
     public function consultarMatricula(int $idEstudiante, int $idPeriodo): array { return []; }
     public function listarOfertaEstudiante(int $idEstudiante, int $idPeriodo): array { return []; }
+    public function listarColaPeriodo(int $idPeriodo): array { return []; }
+    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): array { return ['posicion' => 1, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
+    public function gestionarTurnoCola(string $accion, ?int $idPeriodo, ?int $idCola = null, ?int $idEstudiante = null, ?int $paramNum = null): array { return ['idResultado' => 1, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
+    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array { return ['posicion' => 1, 'estado_cola' => 'EN_TURNO']; }
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): array { return ['codigo' => 'EXITO', 'mensaje' => 'OK']; }
     public function promoverListaEspera(int $idSeccion): array { return ['codigo' => 'EXITO', 'mensaje' => 'OK']; }
     public function consultarListaEspera(int $idMatricula): array { return []; }
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool { return true; }
 };
 $enrUc = new EnrollmentUseCase($enrRepo);
 $d403 = $enrUc->registrarMatriculaCompleta(['idEstudiante' => 9, 'idPeriodo' => 2, 'secciones' => [1]], ['rol' => 'ESTUDIANTE', 'idEstudiante' => 1, 'idUsuario' => 11]);
 $eSelf = $enrUc->registrarMatriculaCompleta(['idPeriodo' => 2, 'secciones' => [1, 5], 'autorizarSobrepaso' => 1, 'numeroRd' => 'FAKE'], ['rol' => 'ESTUDIANTE', 'idEstudiante' => 1, 'idUsuario' => 11]);
 $assert(
-    'EnrollmentUseCase (bloqueo tercero 403, anulación bypass alumno, lista de espera)',
+    'EnrollmentUseCase (bloqueo tercero 403, anulación bypass alumno, cola darPase y lista de espera)',
     $d403['status'] === 403
         && $eSelf['status'] === 200
         && $enrRepo->last['idAdmin'] === null
         && $enrRepo->last['autorizarSobrepaso'] === 0
         && $enrRepo->last['numeroRd'] === null
+        && $enrUc->darPaseCola(1)->ok
+        && $enrUc->atenderSiguienteCola(2, 10)->ok
         && $enrUc->gestionarListaEspera('INSCRIBIR', 101, 2)->ok
 );
 

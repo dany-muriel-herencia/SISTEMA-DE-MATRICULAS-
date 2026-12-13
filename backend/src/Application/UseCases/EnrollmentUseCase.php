@@ -137,6 +137,46 @@ final class EnrollmentUseCase
         return $this->repo->listarOfertaEstudiante($idEstudiante, $idPeriodo);
     }
 
+    public function listarColaPeriodo(int $idPeriodo): array
+    {
+        return $this->repo->listarColaPeriodo($idPeriodo);
+    }
+
+    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): SpResult
+    {
+        return SpResult::fromOut($this->repo->ingresarOPriorizarCola($idEstudiante, $idPeriodo, $idAdmin));
+    }
+
+    public function atenderSiguienteCola(int $idPeriodo, int $maxEnTurno = 30): SpResult
+    {
+        return SpResult::fromOut($this->repo->gestionarTurnoCola('ATENDER', $idPeriodo, null, null, $maxEnTurno));
+    }
+
+    public function darPaseCola(int $idCola): SpResult
+    {
+        return SpResult::fromOut($this->repo->gestionarTurnoCola('DAR_PASE', null, $idCola, null, null));
+    }
+
+    public function finalizarTurnoCola(int $idCola): SpResult
+    {
+        return SpResult::fromOut($this->repo->gestionarTurnoCola('FINALIZAR', null, $idCola, null, null));
+    }
+
+    public function abandonarCola(int $idEstudiante, int $idPeriodo): SpResult
+    {
+        return SpResult::fromOut($this->repo->gestionarTurnoCola('ABANDONAR', $idPeriodo, null, $idEstudiante, null));
+    }
+
+    public function expirarTurnosCola(int $idPeriodo, int $minutos = 15): SpResult
+    {
+        return SpResult::fromOut($this->repo->gestionarTurnoCola('EXPIRAR', $idPeriodo, null, null, $minutos));
+    }
+
+    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array
+    {
+        return $this->repo->consultarPosicionCola($idEstudiante, $idPeriodo);
+    }
+
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): SpResult
     {
         return SpResult::fromOut($this->repo->gestionarListaEspera($accion, $idMatricula, $idSeccion));
@@ -150,5 +190,10 @@ final class EnrollmentUseCase
     public function consultarListaEspera(int $idMatricula): array
     {
         return $this->repo->consultarListaEspera($idMatricula);
+    }
+
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool
+    {
+        return $this->repo->matriculaPerteneceAEstudiante($idMatricula, $idEstudiante);
     }
 }

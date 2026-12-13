@@ -318,10 +318,10 @@ export const SeguridadView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl md:text-2xl font-extrabold text-[#0A2540] tracking-tight">
-              Módulo de Seguridad - Gestión de Cuentas, Roles y Auditoría
+              Gestión de Cuentas, Roles y Auditoría
             </h1>
             <span className="px-2 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
-              CU-03 al CU-07
+              Seguridad Institucional
             </span>
           </div>
           <p className="text-xs md:text-sm text-slate-500 mt-1">
@@ -485,7 +485,7 @@ export const SeguridadView: React.FC = () => {
                 <th className="py-3 px-4">Usuario & Nombres</th>
                 <th className="py-3 px-4">Correo Institucional</th>
                 <th className="py-3 px-4">Rol Asignado</th>
-                <th className="py-3 px-4 text-center">Estado (CU-06)</th>
+                <th className="py-3 px-4 text-center">Estado</th>
                 <th className="py-3 px-4">Última Operación</th>
                 <th className="py-3 px-4 text-right">Acciones</th>
               </tr>
@@ -591,7 +591,7 @@ export const SeguridadView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openAuditDrawer(u)}
-                            title="Consultar Auditoría del Usuario (CU-07)"
+                            title="Consultar Auditoría del Usuario"
                             className="p-1.5 rounded-lg hover:bg-slate-200 text-slate-600 transition"
                           >
                             <Eye className="w-4 h-4" />
@@ -599,7 +599,7 @@ export const SeguridadView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openEditModal(u)}
-                            title="Editar / Asignar Rol (CU-05)"
+                            title="Editar / Asignar Rol"
                             className="p-1.5 rounded-lg hover:bg-blue-100 text-blue-700 transition"
                           >
                             <Edit3 className="w-4 h-4" />
@@ -631,8 +631,8 @@ export const SeguridadView: React.FC = () => {
         onClose={() => setModalOpen(false)}
         title={
           form.idUsuario
-            ? 'Editar Usuario y Asignación de Rol (CU-04 / CU-05)'
-            : 'Registrar Usuario y Asignar Rol (CU-04 / CU-05)'
+            ? 'Editar Usuario y Asignación de Rol'
+            : 'Registrar Usuario y Asignación de Rol'
         }
         subtitle="Gestión oficial de credenciales institucionales @unjbg.edu.pe"
         size="xl"
@@ -776,7 +776,7 @@ export const SeguridadView: React.FC = () => {
           {/* Tarjetas de Selección de Rol */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-2">
-              Asignar Perfil y Rol Reglamentario (CU-05) *
+              Asignar Perfil y Rol Reglamentario *
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
               {roles.map((r) => {
@@ -877,7 +877,7 @@ export const SeguridadView: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Drawer de Bitácora Forense (CU-07) */}
+      {/* Drawer de Bitácora Forense */}
       <Drawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}

@@ -27,24 +27,36 @@ final class ScheduleController
 
     public function consultarVacantes(string $idPeriodo): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $ciclo = isset($_GET['ciclo']) ? (int)$_GET['ciclo'] : null;
         ApiResponse::success($this->useCase()->consultarVacantes((int)$idPeriodo, $ciclo));
     }
 
     public function listarSeccionesPorCurso(string $idCurso): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $idPeriodo = isset($_GET['idPeriodo']) ? (int)$_GET['idPeriodo'] : null;
         ApiResponse::success($this->useCase()->listarSeccionesPorCurso((int)$idCurso, $idPeriodo));
     }
 
     public function listarAulas(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $estado = isset($_GET['estado']) ? (string)$_GET['estado'] : null;
         ApiResponse::success($this->useCase()->listarAulas($estado));
     }
 
     public function listarBloquesHorario(string $idPeriodo): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $idAula = isset($_GET['idAula']) && (int)$_GET['idAula'] > 0 ? (int)$_GET['idAula'] : null;
         $idSeccion = isset($_GET['idSeccion']) && (int)$_GET['idSeccion'] > 0 ? (int)$_GET['idSeccion'] : null;
         $ciclo = isset($_GET['ciclo']) && (int)$_GET['ciclo'] > 0 ? (int)$_GET['ciclo'] : null;
@@ -53,11 +65,17 @@ final class ScheduleController
 
     public function listarDocentes(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         ApiResponse::success($this->useCase()->listarDocentes());
     }
 
     public function validarCruceHorario(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $body = Router::getJsonBody();
         $idMatricula = RequestValidator::positiveInt($body, 'idMatricula');
         $idSeccion = RequestValidator::positiveInt($body, 'idSeccion');
@@ -77,6 +95,9 @@ final class ScheduleController
 
     public function validarCruceAulaDocente(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $body = Router::getJsonBody();
         $idPeriodo = RequestValidator::positiveInt($body, 'idPeriodo');
         $dia = RequestValidator::nonEmptyString($body, 'diaSemana') ?: RequestValidator::nonEmptyString($body, 'dia');

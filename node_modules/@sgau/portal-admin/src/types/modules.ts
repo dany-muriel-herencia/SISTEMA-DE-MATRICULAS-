@@ -233,6 +233,7 @@ export interface SeccionVacanteRow {
   escuela?: string | null;
   id_plan?: number | null;
   codigo_plan?: string | null;
+  plan_ids_csv?: string | null;
   id_docente: number;
   docente: string;
   horario_semanal: string;
@@ -265,6 +266,7 @@ export interface BloqueHorarioRow {
   escuela?: string | null;
   id_plan?: number | null;
   codigo_plan?: string | null;
+  plan_ids_csv?: string | null;
   codigo_seccion: string;
   turno: string;
   id_aula: number;

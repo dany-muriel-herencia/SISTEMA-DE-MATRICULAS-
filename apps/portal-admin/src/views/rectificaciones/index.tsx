@@ -8,7 +8,6 @@ import {
   ArrowRightLeft,
   BookOpen,
   History,
-  Unlock,
   Calendar,
   Clock,
   Loader2,
@@ -25,7 +24,6 @@ import type {
   KardexResponse,
   MallaCursoRow,
   MatriculaConsultaResponse,
-  OfertaCursoRow,
   OfertaEstudianteResponse,
 } from '../../types/modules';
 import { KpiCard } from '../../components/ui/KpiCard';
@@ -82,13 +80,6 @@ export const RectificacionesView: React.FC = () => {
     codigoCurso: string;
     idSeccionDestino: number;
   }>({ open: false, idSeccionOrigen: 0, cursoNombre: '', codigoCurso: '', idSeccionDestino: 0 });
-
-  // Modal Sobrevacante (Ampliar cupo)
-  const [liberarModal, setLiberarModal] = useState<{
-    open: boolean;
-    oferta: OfertaCursoRow | null;
-    extra: string;
-  }>({ open: false, oferta: null, extra: '2' });
 
   // Modales académicos de consulta (Malla / Kárdex)
   const [mallaModalOpen, setMallaModalOpen] = useState(false);
@@ -214,7 +205,7 @@ export const RectificacionesView: React.FC = () => {
       if (idRect) {
         await api.post('/rectification/aprobar', {
           idRectificacion: idRect,
-          observaciones: 'Rectificación directa en Dirección de Escuela',
+          observaciones: 'Rectificación presencial en Dirección de Escuela',
         });
         showToast('Rectificación aplicada a la matrícula correctamente.', 'success');
       } else {
@@ -242,31 +233,6 @@ export const RectificacionesView: React.FC = () => {
       idSeccionDestino: cambioModal.idSeccionDestino,
     });
     setCambioModal({ open: false, idSeccionOrigen: 0, cursoNombre: '', codigoCurso: '', idSeccionDestino: 0 });
-  };
-
-  const handleAmpliarVacantes = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!liberarModal.oferta) return;
-    const extraNum = Number(liberarModal.extra);
-    if (isNaN(extraNum) || extraNum <= 0) {
-      showToast('Ingrese un número válido de vacantes adicionales.', 'warning');
-      return;
-    }
-    setSubmittingAction(true);
-    try {
-      const { data } = await api.post<ApiResponse<unknown>>('/schedules/secciones/guardar', {
-        accion: 'AMPLIAR_VACANTES',
-        idSeccion: liberarModal.oferta.id_seccion,
-        vacantesExtra: extraNum,
-      });
-      showToast(data.message || 'Sobrevacante habilitada exitosamente.', 'success');
-      setLiberarModal({ open: false, oferta: null, extra: '2' });
-      if (selectedStudent) await loadStudentWorkstation(selectedStudent);
-    } catch (err) {
-      showToast(extractApiError(err, 'No se pudo ampliar el cupo de la sección.'), 'error');
-    } finally {
-      setSubmittingAction(false);
-    }
   };
 
   const filteredStudents = useMemo(() => {
@@ -334,13 +300,13 @@ export const RectificacionesView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-unjbg-navy/70">
             <GitPullRequest className="w-4 h-4" />
-            Módulo 8 · Rectificaciones de Matrícula
+            Rectificaciones de Matrícula (Atención Presencial)
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 mt-1">
             Estación de Rectificaciones y Horario Académico
           </h1>
           <p className="text-sm text-slate-500">
-            Gestión directa por estudiante para agregar, retirar o cambiar sección manteniendo reglas académicas y límites de créditos.
+            Gestión presencial directa por estudiante para agregar, retirar o cambiar sección manteniendo reglas académicas y límites de créditos.
           </p>
         </div>
         <button
@@ -395,7 +361,7 @@ export const RectificacionesView: React.FC = () => {
         />
       </div>
 
-      {/* Estación de Rectificación */}
+      {/* Estación de Rectificación Presencial */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
         <div className="p-5 space-y-5">
             {/* Buscador de estudiante */}
@@ -554,6 +520,9 @@ export const RectificacionesView: React.FC = () => {
                           const alreadyEnrolled = Number(o.ya_inscrito) === 1 || enrolledSectionIds.has(o.id_seccion);
                           const hasVacantes = Number(o.vacantes_libres) > 0;
                           const cumplePrereq = Number(o.cumple_prerrequisitos) === 1;
+                          const creditosActuales = Number(matriculaData?.cabecera?.total_creditos ?? 0);
+                          const creditosMax = Number(ofertaData?.estudiante?.creditos_permitidos ?? 22);
+                          const excedeCreditos = creditosActuales + Number(o.creditos) > creditosMax;
                           const vecesDesapr = Number(o.veces_desaprobado ?? 0);
                           const isAdelanto = o.ciclo > cicloObjetivo && vecesDesapr === 0;
                           return (
@@ -571,6 +540,9 @@ export const RectificacionesView: React.FC = () => {
                                       </Badge>
                                     )}
                                     {isAdelanto && <Badge color="amber">Adelanto</Badge>}
+                                    {excedeCreditos && !alreadyEnrolled && (
+                                      <Badge color="rose">Excede créditos</Badge>
+                                    )}
                                     <span className="text-[11px] text-slate-500 font-semibold">
                                       Ciclo {o.ciclo} · {o.creditos} cr.
                                     </span>
@@ -600,17 +572,6 @@ export const RectificacionesView: React.FC = () => {
                                 </span>
 
                                 <div className="flex items-center gap-1.5">
-                                  {!hasVacantes && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setLiberarModal({ open: true, oferta: o, extra: '2' })}
-                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-bold hover:bg-amber-100"
-                                    >
-                                      <Unlock className="w-3 h-3" />
-                                      Sobrevacante
-                                    </button>
-                                  )}
-
                                   {alreadyEnrolled ? (
                                     <Badge color="purple">Ya inscrito</Badge>
                                   ) : (
@@ -620,8 +581,10 @@ export const RectificacionesView: React.FC = () => {
                                         submittingAction ||
                                         !hasVacantes ||
                                         !cumplePrereq ||
+                                        excedeCreditos ||
                                         !matriculaData?.cabecera
                                       }
+                                      title={excedeCreditos ? `Supera el tope de ${creditosMax} créditos` : undefined}
                                       onClick={() =>
                                         executeSolicitarMovimiento({
                                           tipoMovimiento: 'AGREGAR',
@@ -848,53 +811,6 @@ export const RectificacionesView: React.FC = () => {
             >
               {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
               Ejecutar Cambio
-            </button>
-          </div>
-        </form>
-      </Modal>
-
-      {/* MODAL AMPLIAR CUPOS (SOBREVACANTE) */}
-      <Modal
-        open={liberarModal.open}
-        onClose={() => setLiberarModal({ open: false, oferta: null, extra: '2' })}
-        title="Habilitar Sobrevacante"
-        subtitle={
-          liberarModal.oferta
-            ? `${liberarModal.oferta.codigo_curso} Sec. ${liberarModal.oferta.codigo_seccion} — ${liberarModal.oferta.curso}`
-            : undefined
-        }
-        icon={<Unlock className="w-5 h-5" />}
-        accent="gold"
-        size="sm"
-      >
-        <form onSubmit={handleAmpliarVacantes} className="space-y-4">
-          <div>
-            <label className="block text-xs font-bold text-slate-700 mb-1">Vacantes Extraordinarias a Sumar</label>
-            <input
-              type="number"
-              min={1}
-              max={30}
-              required
-              value={liberarModal.extra}
-              onChange={(e) => setLiberarModal((p) => ({ ...p, extra: e.target.value }))}
-              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold"
-            />
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setLiberarModal({ open: false, oferta: null, extra: '2' })}
-              className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={submittingAction}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-bold hover:bg-amber-700"
-            >
-              {submittingAction && <Loader2 className="w-4 h-4 animate-spin" />}
-              Ampliar Cupo
             </button>
           </div>
         </form>

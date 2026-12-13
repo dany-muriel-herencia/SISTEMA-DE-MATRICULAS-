@@ -223,12 +223,22 @@ try {
     $enrUc = new EnrollmentUseCase(new MySQLEnrollmentRepository());
     $oferta = $enrUc->listarOfertaEstudiante($estId1, 2);
 
+    // Alumno sin turno EN_TURNO en Cola 1 recibe bloqueo SIN_TURNO_COLA; luego ingresa, recibe pase y matricula
+    $sinCola = $enrUc->registrarMatriculaCompleta(
+        ['idEstudiante' => $estId1, 'idPeriodo' => 2, 'secciones' => (string)$secId1],
+        ['rol' => 'ESTUDIANTE', 'idEstudiante' => $estId1, 'idUsuario' => 0]
+    );
+    $ing1 = $enrUc->ingresarOPriorizarCola($estId1, 2, null);
+    $idCola1 = (int)$pdo->query("SELECT id_cola FROM cola_matricula WHERE id_estudiante = {$estId1} AND id_periodo = 2 ORDER BY id_cola DESC LIMIT 1")->fetchColumn();
+    $pase1 = $idCola1 > 0 ? $enrUc->darPaseCola($idCola1) : $ing1;
+
     // Est1 toma la única vacante de $secId1 (y se inscribe también en $secId2)
     $mat1 = $enrUc->registrarMatriculaCompleta(
         ['idEstudiante' => $estId1, 'idPeriodo' => 2, 'secciones' => "{$secId1},{$secId2}"],
         ['rol' => 'ESTUDIANTE', 'idEstudiante' => $estId1, 'idUsuario' => 0]
     );
     $matId1 = (int)($mat1['result']->data['idMatricula'] ?? 0);
+    $estadoCola1 = $idCola1 > 0 ? (string)$pdo->query("SELECT estado_cola FROM cola_matricula WHERE id_cola = {$idCola1}")->fetchColumn() : '';
 
     // Est2 se matricula en $secId2 y entra a Cola 2 (lista de espera) de $secId1 que está llena
     $mat2 = $enrUc->registrarMatriculaCompleta(
@@ -243,8 +253,12 @@ try {
     $estadoEsp2 = (string)$pdo->query("SELECT estado FROM lista_espera_seccion WHERE id_matricula = {$matId2} AND id_seccion = {$secId1}")->fetchColumn();
 
     $check(
-        'M05/M06 Matrícula + Oferta + Lista de Espera + Retiro con Promoción Automática',
-        count($oferta['oferta']) > 0 && $mat1['status'] === 200 && $mat2['status'] === 200
+        'M05/M06 Cola 1 (SIN_TURNO_COLA + Dar pase + FINALIZADO) + Oferta + Cola 2 + Retiro Promoción',
+        count($oferta['oferta']) > 0
+            && $sinCola['status'] === 400 && $sinCola['result']->codigo === 'SIN_TURNO_COLA'
+            && $ing1->ok && $pase1->ok
+            && $mat1['status'] === 200 && $estadoCola1 === 'FINALIZADO'
+            && $mat2['status'] === 200
             && $esp2->ok && $ret1->ok && $estadoEsp2 === 'ASIGNADO'
     );
 
@@ -293,6 +307,8 @@ try {
             $tempEstIds[] = $eId;
             $uId = (int)$pdo->query("SELECT id_usuario FROM estudiantes WHERE id_estudiante = {$eId}")->fetchColumn();
             if ($uId > 0) $tempUserIds[] = $uId;
+            $pdo->prepare("INSERT INTO cola_matricula (id_estudiante, id_periodo, posicion, estado_cola, priorizado, hora_turno) VALUES (?, 2, ?, 'EN_TURNO', 0, NOW())")
+                ->execute([$eId, 950 + $i]);
         }
     }
 
@@ -331,6 +347,7 @@ try {
         $pdo->exec("DELETE c FROM comprobantes c INNER JOIN pagos p ON p.id_pago = c.id_pago WHERE p.id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM pagos WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM deudas_estudiante WHERE id_estudiante IN ({$inEst})");
+        $pdo->exec("DELETE FROM cola_matricula WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM resoluciones_estudiante WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM ficha_medica WHERE id_estudiante IN ({$inEst})");
         $pdo->exec("DELETE FROM auditoria WHERE tabla_afectada = 'estudiantes' AND id_registro IN ({$inEst})");

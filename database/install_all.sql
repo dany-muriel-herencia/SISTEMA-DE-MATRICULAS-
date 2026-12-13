@@ -41,6 +41,8 @@ SOURCE 03_procedures/sp_espera_gestionar_dany.sql;
 SOURCE 03_procedures/sp_validar_login.sql;
 SOURCE 03_procedures/sp_guardar_estudiante_ficha.sql;
 SOURCE 03_procedures/sp_aplicar_resolucion_estudiante.sql;
+SOURCE 03_procedures/sp_cola_ingresar_o_priorizar.sql;
+SOURCE 03_procedures/sp_cola_atender_o_finalizar.sql;
 SOURCE 03_procedures/sp_guardar_aula.sql;
 SOURCE 03_procedures/sp_guardar_seccion_horario.sql;
 SOURCE 03_procedures/sp_generar_cuotas_o_concepto.sql;
@@ -66,6 +68,7 @@ SOURCE 04_seeds/04_docentes_esis_completo.sql;
 SOURCE 04_seeds/05_ambientes_horarios_esis_2026_II.sql;
 SOURCE 04_seeds/06_records_academicos_esis_realistas.sql;
 SOURCE 04_seeds/07_egresados_esis_completo.sql;
+SOURCE 04_seeds/08_padron_7_facultades_unjbg.sql;
 
 -- 6. Verificación Automática de Consistencia
 SOURCE 05_verificacion/01_consistencia.sql;

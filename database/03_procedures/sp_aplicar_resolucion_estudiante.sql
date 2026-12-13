@@ -106,6 +106,20 @@ proc_res_est: BEGIN
             SET p_mensaje     = 'El nuevo plan de estudios no corresponde a la escuela destino.';
             LEAVE proc_res_est;
         END IF;
+
+        IF EXISTS (
+            SELECT 1
+            FROM matriculas m
+            INNER JOIN periodos_academicos pa ON pa.id_periodo = m.id_periodo
+            WHERE m.id_estudiante = p_id_estudiante
+              AND pa.estado = 'ACTIVO'
+              AND m.estado <> 'ANULADA'
+        ) THEN
+            ROLLBACK;
+            SET p_codigo_resp = 'MATRICULA_ACTIVA_EXISTENTE';
+            SET p_mensaje     = 'No se puede cambiar escuela o plan mientras exista una matrícula activa en el período actual.';
+            LEAVE proc_res_est;
+        END IF;
     END IF;
 
     INSERT INTO resoluciones_estudiante (

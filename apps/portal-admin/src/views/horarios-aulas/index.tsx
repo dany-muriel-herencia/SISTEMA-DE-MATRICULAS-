@@ -1,21 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
-  DoorOpen,
   Building2,
-  ShieldCheck,
   Plus,
   AlertTriangle,
   CheckCircle2,
   Search,
   Edit3,
   Trash2,
-  Clock,
-  Users,
   Download,
   Loader2,
   Zap,
   FilterX,
+  ShieldCheck,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -33,10 +30,9 @@ import type {
   SeccionVacanteRow,
 } from '../../types/modules';
 import { Badge, type BadgeColor } from '../../components/ui/Badge';
-import { KpiCard } from '../../components/ui/KpiCard';
 import { Modal } from '../../components/ui/Modal';
 
-type HorarioTab = 'grilla' | 'ocupacion' | 'aulas';
+type HorarioTab = 'grilla' | 'aulas';
 
 const DAYS: BloqueHorarioRow['dia_semana'][] = [
   'LUNES',
@@ -51,6 +47,7 @@ const SLOTS = [
   { label: '07:00 - 09:00', ini: '07:00', fin: '09:00' },
   { label: '09:00 - 11:00', ini: '09:00', fin: '11:00' },
   { label: '11:00 - 13:00', ini: '11:00', fin: '13:00' },
+  { label: '13:00 - 14:00', ini: '13:00', fin: '14:00' },
   { label: '14:00 - 16:00', ini: '14:00', fin: '16:00' },
   { label: '16:00 - 18:00', ini: '16:00', fin: '18:00' },
   { label: '18:00 - 20:00', ini: '18:00', fin: '20:00' },
@@ -75,7 +72,7 @@ function aulaStatusColor(estado: string): BadgeColor {
 
 export const HorariosAulasView: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
-  const { selectedPeriodoId, periodos } = usePeriodStore();
+  const { selectedPeriodoId, periodos, periodoActivo, setSelectedPeriodoId } = usePeriodStore();
   const idPeriodo = selectedPeriodoId ?? periodos[0]?.id_periodo ?? 2;
 
   const [activeTab, setActiveTab] = useState<HorarioTab>('grilla');
@@ -99,12 +96,7 @@ export const HorariosAulasView: React.FC = () => {
   const [filterSeccionCod, setFilterSeccionCod] = useState<string>('ALL');
   const [conflictSummary, setConflictSummary] = useState<string[]>([]);
 
-  // Filtros Tab 2 (Ocupación Aula)
-  const [filterAulaFacultadTab2, setFilterAulaFacultadTab2] = useState<string>('ALL');
-  const [filterAulaTipo, setFilterAulaTipo] = useState<string>('ALL');
-  const [selectedAulaId, setSelectedAulaId] = useState<number>(0);
-
-  // Filtros Tab 3 (Catálogo Aulas)
+  // Filtros Catálogo Aulas
   const [aulaQuery, setAulaQuery] = useState('');
   const [aulaFacultadFilter, setAulaFacultadFilter] = useState('ALL');
   const [aulaEstadoFilter, setAulaEstadoFilter] = useState('ALL');
@@ -165,9 +157,6 @@ export const HorariosAulasView: React.FC = () => {
       if (rVac.data?.ok && rVac.data.data) setSecciones(rVac.data.data);
       if (rAul.data?.ok && rAul.data.data) {
         setAulas(rAul.data.data);
-        if (rAul.data.data.length > 0 && selectedAulaId === 0) {
-          setSelectedAulaId(rAul.data.data[0].id_aula);
-        }
       }
       if (rDoc.data?.ok && rDoc.data.data) setDocentes(rDoc.data.data);
 
@@ -213,7 +202,7 @@ export const HorariosAulasView: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [idPeriodo, selectedAulaId, showToast]);
+  }, [idPeriodo, showToast]);
 
   useEffect(() => {
     loadAll();
@@ -268,6 +257,7 @@ export const HorariosAulasView: React.FC = () => {
       id_facultad?: number | null;
       id_escuela?: number | null;
       id_plan?: number | null;
+      plan_ids_csv?: string | null;
     }) => {
       if (filterFacultad !== 'ALL' && String(item.id_facultad ?? '') !== filterFacultad) {
         return false;
@@ -275,8 +265,11 @@ export const HorariosAulasView: React.FC = () => {
       if (filterEscuela !== 'ALL' && String(item.id_escuela ?? '') !== filterEscuela) {
         return false;
       }
-      if (filterPlan !== 'ALL' && String(item.id_plan ?? '') !== filterPlan) {
-        return false;
+      if (filterPlan !== 'ALL') {
+        const planIds = item.plan_ids_csv ? item.plan_ids_csv.split(',') : [];
+        if (String(item.id_plan ?? '') !== filterPlan && !planIds.includes(filterPlan)) {
+          return false;
+        }
       }
       return true;
     },
@@ -337,38 +330,10 @@ export const HorariosAulasView: React.FC = () => {
     });
   }, [secciones, matchesAcademicScope, filterCiclo, filterSeccionCod]);
 
-  const filteredAulasTab2 = useMemo(() => {
-    return aulas.filter((a) => {
-      if (filterAulaFacultadTab2 !== 'ALL' && String(a.id_facultad) !== filterAulaFacultadTab2) {
-        return false;
-      }
-      if (filterAulaTipo !== 'ALL' && a.tipo !== filterAulaTipo) {
-        return false;
-      }
-      return true;
-    });
-  }, [aulas, filterAulaFacultadTab2, filterAulaTipo]);
-
-  const activeAula = useMemo(
-    () =>
-      filteredAulasTab2.find((a) => a.id_aula === selectedAulaId) ||
-      filteredAulasTab2[0] ||
-      null,
-    [filteredAulasTab2, selectedAulaId]
+  const modalSecciones = useMemo(
+    () => (filteredSecciones.length > 0 ? filteredSecciones : secciones),
+    [filteredSecciones, secciones]
   );
-
-  const bloquesDeAula = useMemo(() => {
-    if (!activeAula) return [];
-    return bloques.filter((b) => b.id_aula === activeAula.id_aula);
-  }, [bloques, activeAula]);
-
-  const horasOcupadasAula = useMemo(() => {
-    const mins = bloquesDeAula.reduce(
-      (acc, b) => acc + Math.max(0, timeToMinutes(b.hora_fin) - timeToMinutes(b.hora_inicio)),
-      0
-    );
-    return (mins / 60).toFixed(1);
-  }, [bloquesDeAula]);
 
   const filteredAulasCatalogo = useMemo(() => {
     const q = aulaQuery.trim().toLowerCase();
@@ -520,7 +485,7 @@ export const HorariosAulasView: React.FC = () => {
     } else {
       setBloqueForm({
         editingIdHorario: 0,
-        idSeccion: opts.idSeccion || secciones[0]?.id_seccion || 0,
+        idSeccion: opts.idSeccion || modalSecciones[0]?.id_seccion || 0,
         diaSemana: opts.dia || 'LUNES',
         horaInicio: opts.ini || '07:00',
         horaFin: opts.fin || '09:00',
@@ -546,7 +511,7 @@ export const HorariosAulasView: React.FC = () => {
           diaSemana: bloqueForm.diaSemana,
           horaInicio: `${bloqueForm.horaInicio}:00`,
           horaFin: `${bloqueForm.horaFin}:00`,
-          idSeccionIgnorar: sec.id_seccion,
+          idSeccionIgnorar: bloqueForm.editingIdHorario > 0 ? sec.id_seccion : 0,
         }
       );
       if (data?.ok && data.data) {
@@ -563,6 +528,10 @@ export const HorariosAulasView: React.FC = () => {
     e.preventDefault();
     if (!bloqueForm.idSeccion) {
       showToast('Seleccione una sección primero.', 'error');
+      return;
+    }
+    if (cruceCheck?.tieneCruce) {
+      showToast('Resuelva el cruce detectado antes de guardar el bloque horario.', 'warning');
       return;
     }
     setSaving(true);
@@ -640,12 +609,22 @@ export const HorariosAulasView: React.FC = () => {
     showToast('Distribución horaria exportada a CSV.', 'success');
   };
 
-  const availableCycles = useMemo(() => {
-    const s = new Set<number>(
-      bloques.filter((b) => matchesAcademicScope(b)).map((b) => b.ciclo).filter(Boolean)
-    );
-    return Array.from(s).sort((a, b) => a - b);
+  const availableCycles = useMemo(() => [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], []);
+
+  const cycleBlockCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    bloques
+      .filter((b) => matchesAcademicScope(b))
+      .forEach((b) => {
+        counts.set(b.ciclo, (counts.get(b.ciclo) || 0) + 1);
+      });
+    return counts;
   }, [bloques, matchesAcademicScope]);
+
+  const selectedPeriodoObj = useMemo(
+    () => periodos.find((p) => p.id_periodo === idPeriodo) ?? null,
+    [periodos, idPeriodo]
+  );
 
   const availableSecCodes = useMemo(() => {
     const s = new Set<string>(
@@ -668,10 +647,10 @@ export const HorariosAulasView: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-extrabold text-[#0A2540] tracking-tight">
-                Módulo 5: Horarios, Aulas y Presencialidad
+                Horarios, Aulas y Presencialidad
               </h1>
               <span className="px-2 py-0.5 rounded text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                CU-32 / CU-33 / RN-07
+                Programación Semanal
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -708,18 +687,6 @@ export const HorariosAulasView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setActiveTab('ocupacion')}
-            className={`flex items-center gap-2 px-4 py-3 border-b-2 whitespace-nowrap transition ${
-              activeTab === 'ocupacion'
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <DoorOpen className="w-4 h-4" />
-            2. Ocupación por Ambiente / Aula
-          </button>
-          <button
-            type="button"
             onClick={() => setActiveTab('aulas')}
             className={`flex items-center gap-2 px-4 py-3 border-b-2 whitespace-nowrap transition ${
               activeTab === 'aulas'
@@ -728,7 +695,7 @@ export const HorariosAulasView: React.FC = () => {
             }`}
           >
             <Building2 className="w-4 h-4" />
-            3. Registro de Aulas y Laboratorios
+            2. Registro de Aulas y Laboratorios
             <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-slate-100 text-slate-700">
               {aulas.length} aulas
             </span>
@@ -746,23 +713,6 @@ export const HorariosAulasView: React.FC = () => {
           {/* TAB 1: GRILLA HORARIA Y SECCIONES */}
           {activeTab === 'grilla' && (
             <div className="space-y-4">
-              {/* Banner RN-07 */}
-              <div className="p-3.5 rounded-xl bg-blue-50/80 border border-blue-200 text-blue-900 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <ShieldCheck className="w-6 h-6 text-blue-700 shrink-0" />
-                  <div>
-                    <p className="text-xs font-bold uppercase text-blue-950">
-                      Norma Técnica RN-07 & Control de Aforo Presencial
-                    </p>
-                    <p className="text-xs text-blue-800">
-                      Todas las secciones validan disponibilidad física del aula y ausencia de traslape docente mediante{' '}
-                      <code className="font-mono">fn_detectar_cruce_aula_docente</code>.
-                    </p>
-                  </div>
-                </div>
-                <Badge color="blue">Periodo ID #{idPeriodo}</Badge>
-              </div>
-
               {/* Barra de Filtros y Acciones */}
               <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 text-xs">
@@ -822,11 +772,15 @@ export const HorariosAulasView: React.FC = () => {
                       className="py-1.5 px-2.5 bg-slate-50 border border-slate-300 rounded-lg font-semibold"
                     >
                       <option value="ALL">Todos los Ciclos</option>
-                      {availableCycles.map((c) => (
-                        <option key={c} value={String(c)}>
-                          Ciclo {c}
-                        </option>
-                      ))}
+                      {availableCycles.map((c) => {
+                        const cnt = cycleBlockCounts.get(c) || 0;
+                        return (
+                          <option key={c} value={String(c)}>
+                            Ciclo {c}
+                            {cnt > 0 ? ` (${cnt})` : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -908,9 +862,55 @@ export const HorariosAulasView: React.FC = () => {
                     Matriz Horaria Semanal ({filteredBloques.length} bloques visibles)
                   </span>
                   <span className="text-xs text-blue-700 font-semibold">
-                    Haga clic en un bloque para editar/eliminar o en una franja vacía para programar
+                    Haga clic en un bloque para editar/eliminar o en cualquier celda (+ Agregar horario) para programar
                   </span>
                 </div>
+
+                {filteredBloques.length === 0 && (
+                  <div className="m-4 p-4 rounded-xl border border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                    <div className="text-amber-950">
+                      <p className="font-bold">
+                        No hay bloques horarios programados para{' '}
+                        {hasActiveTab1Filters
+                          ? 'los filtros seleccionados'
+                          : `el periodo ${selectedPeriodoObj?.codigo_periodo ?? `#${idPeriodo}`}`}
+                        .
+                      </p>
+                      <p className="text-amber-800 mt-0.5">
+                        {secciones.length === 0
+                          ? 'Primero cree una sección (+ Nueva Sección) y luego asigne sus horarios.'
+                          : 'Puede crear una nueva sección, programar un bloque horario o cambiar al periodo activo.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {periodoActivo && periodoActivo.id_periodo !== idPeriodo && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPeriodoId(periodoActivo.id_periodo)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                        >
+                          Ir a periodo activo ({periodoActivo.codigo_periodo})
+                        </button>
+                      )}
+                      {hasActiveTab1Filters && (
+                        <button
+                          type="button"
+                          onClick={resetTab1Filters}
+                          className="px-3 py-1.5 rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 font-bold"
+                        >
+                          Limpiar filtros
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => openBloqueModal({})}
+                        className="px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold"
+                      >
+                        + Programar Bloque
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div className="overflow-x-auto">
                   <table className="w-full border-collapse min-w-[900px] text-xs">
@@ -979,7 +979,7 @@ export const HorariosAulasView: React.FC = () => {
                                     }
                                     className="w-full py-1.5 border border-dashed border-slate-200 rounded-lg text-[10px] text-slate-400 hover:text-blue-700 hover:border-blue-300 transition"
                                   >
-                                    + Asignar
+                                    + Agregar horario
                                   </button>
                                 </div>
                               </td>
@@ -1080,190 +1080,7 @@ export const HorariosAulasView: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 2: OCUPACIÓN POR AMBIENTE / AULA */}
-          {activeTab === 'ocupacion' && (
-            <div className="space-y-4">
-              <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-end gap-4">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Filtrar por Facultad
-                  </label>
-                  <select
-                    value={filterAulaFacultadTab2}
-                    onChange={(e) => setFilterAulaFacultadTab2(e.target.value)}
-                    className="text-xs font-semibold py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="ALL">Todas las Facultades</option>
-                    {facultades.map((f) => (
-                      <option key={f.id_facultad} value={String(f.id_facultad)}>
-                        {f.codigo_facultad} — {f.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Filtrar por Tipo
-                  </label>
-                  <select
-                    value={filterAulaTipo}
-                    onChange={(e) => setFilterAulaTipo(e.target.value)}
-                    className="text-xs font-semibold py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="ALL">Todos los Tipos</option>
-                    <option value="TEORIA">TEORIA</option>
-                    <option value="LABORATORIO">LABORATORIO</option>
-                    <option value="VIRTUAL">VIRTUAL</option>
-                  </select>
-                </div>
-
-                <div className="flex-1 min-w-[260px]">
-                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                    Seleccionar Ambiente Universitario
-                  </label>
-                  <select
-                    value={activeAula?.id_aula || ''}
-                    onChange={(e) => setSelectedAulaId(Number(e.target.value))}
-                    className="w-full text-xs font-bold py-2 px-3 bg-blue-50/60 border border-blue-300 rounded-lg text-blue-950"
-                  >
-                    {filteredAulasTab2.map((a) => (
-                      <option key={a.id_aula} value={a.id_aula}>
-                        {a.codigo_aula} — {a.nombre} ({a.tipo}, Aforo: {a.aforo_maximo})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {!activeAula ? (
-                <div className="bg-white rounded-xl border border-slate-200 p-10 text-center text-xs text-slate-500">
-                  No hay ambientes registrados que coincidan con la facultad y tipo seleccionados.
-                </div>
-              ) : (
-                <>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                    <KpiCard
-                      label="Aforo Normado (RN-07)"
-                      value={`${activeAula.aforo_maximo} est.`}
-                      accent="navy"
-                      icon={<Users className="w-5 h-5" />}
-                      subtext={<span>Tipo: {activeAula.tipo}</span>}
-                    />
-                    <KpiCard
-                      label="Horas Ocupadas"
-                      value={`${horasOcupadasAula} hrs`}
-                      accent="blue"
-                      icon={<Clock className="w-5 h-5" />}
-                      subtext={<span>Semanales en periodo activo</span>}
-                    />
-                    <KpiCard
-                      label="Bloques Asignados"
-                      value={bloquesDeAula.length}
-                      accent="emerald"
-                      icon={<CalendarDays className="w-5 h-5" />}
-                      subtext={<span>Franjas programadas</span>}
-                    />
-                    <KpiCard
-                      label="Estado Operativo"
-                      value={activeAula.estado}
-                      accent={activeAula.estado === 'DISPONIBLE' ? 'emerald' : 'amber'}
-                      icon={<CheckCircle2 className="w-5 h-5" />}
-                      subtext={
-                        <span className="truncate">
-                          {activeAula.equipamiento || 'Equipamiento estándar'}
-                        </span>
-                      }
-                    />
-                  </div>
-
-                  <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
-                    <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between flex-wrap gap-2">
-                      <span className="font-bold text-xs text-slate-800 uppercase">
-                        Matriz de Ocupación: {activeAula.codigo_aula} ({activeAula.nombre})
-                      </span>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full border-collapse min-w-[850px] text-xs">
-                        <thead>
-                          <tr className="bg-slate-100 border-b border-slate-200 text-slate-600 font-bold text-[11px]">
-                            <th className="py-2.5 px-3 w-28 text-center border-r border-slate-200">
-                              HORARIO
-                            </th>
-                            {DAYS.map((day) => (
-                              <th
-                                key={day}
-                                className="py-2.5 px-2 text-center border-r border-slate-200 w-1/6"
-                              >
-                                {day}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200">
-                          {SLOTS.map((slot) => (
-                            <tr key={slot.label} className="h-20">
-                              <td className="text-center font-mono font-bold text-slate-600 border-r border-slate-200 bg-slate-50/70">
-                                {slot.label}
-                              </td>
-                              {DAYS.map((day) => {
-                                const found = bloquesDeAula.find(
-                                  (b) =>
-                                    b.dia_semana === day &&
-                                    overlaps(b.hora_inicio, b.hora_fin, slot.ini, slot.fin)
-                                );
-                                return (
-                                  <td
-                                    key={day}
-                                    className="p-1.5 border-r border-slate-200 align-top"
-                                  >
-                                    {found ? (
-                                      <div className="h-full p-2 bg-blue-50 border-l-4 border-blue-600 rounded flex flex-col justify-between">
-                                        <p className="font-bold text-blue-950 truncate">
-                                          {found.curso}
-                                        </p>
-                                        <p className="text-[10px] text-blue-800">
-                                          {found.codigo_curso} • Sec. {found.codigo_seccion}
-                                        </p>
-                                        <p className="text-[10px] text-slate-600 truncate">
-                                          {found.docente}
-                                        </p>
-                                      </div>
-                                    ) : (
-                                      <div className="h-full p-2 bg-emerald-50/60 border border-dashed border-emerald-300 rounded flex flex-col justify-between">
-                                        <span className="text-[11px] font-bold text-emerald-700">
-                                          Disponible
-                                        </span>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            openBloqueModal({
-                                              dia: day,
-                                              ini: slot.ini,
-                                              fin: slot.fin,
-                                            })
-                                          }
-                                          className="text-[10px] px-2 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded font-bold self-start"
-                                        >
-                                          + Programar
-                                        </button>
-                                      </div>
-                                    )}
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* TAB 3: REGISTRO Y GESTIÓN DE AULAS (CU-32) */}
+          {/* TAB 2: REGISTRO Y GESTIÓN DE AULAS */}
           {activeTab === 'aulas' && (
             <div className="space-y-4">
               <div className="bg-white rounded-xl p-4 border border-slate-200 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -1372,8 +1189,8 @@ export const HorariosAulasView: React.FC = () => {
         onClose={() => setAulaModalOpen(false)}
         title={
           aulaForm.idAula
-            ? 'Editar Aula o Laboratorio (CU-32)'
-            : 'Registrar Aula o Laboratorio (CU-32 / RN-07)'
+            ? 'Editar Aula o Laboratorio'
+            : 'Registrar Aula o Laboratorio'
         }
         accent="navy"
       >
@@ -1663,7 +1480,7 @@ export const HorariosAulasView: React.FC = () => {
         title={
           bloqueForm.editingIdHorario > 0
             ? 'Editar / Eliminar Bloque Horario'
-            : 'Programar Nuevo Bloque Horario (CU-33)'
+            : 'Programar Nuevo Bloque Horario'
         }
         subtitle="Verificación en vivo contra fn_detectar_cruce_aula_docente"
         accent="blue"
@@ -1679,7 +1496,7 @@ export const HorariosAulasView: React.FC = () => {
               }}
               className="w-full px-3 py-2 border border-slate-300 rounded-lg font-semibold"
             >
-              {secciones.map((s) => (
+              {modalSecciones.map((s) => (
                 <option key={s.id_seccion} value={s.id_seccion}>
                   {s.codigo_curso} ({s.codigo_seccion}) - {s.curso} | {s.codigo_aula} |{' '}
                   {s.docente}

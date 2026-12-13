@@ -194,6 +194,55 @@ final class MySQLEnrollmentRepository implements EnrollmentRepositoryInterface
         ];
     }
 
+    public function listarColaPeriodo(int $idPeriodo): array
+    {
+        $stmt = MySQLConnection::getConnection()->prepare(
+            'SELECT * FROM v_cola_matricula WHERE id_periodo = :id_periodo ORDER BY FIELD(estado_cola, \'EN_TURNO\', \'EN_ESPERA\', \'FINALIZADO\', \'ABANDONADO\'), priorizado DESC, posicion ASC'
+        );
+        $stmt->execute([':id_periodo' => $idPeriodo]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): array
+    {
+        $res = MySQLConnection::callStoredProcedure(
+            'CALL sp_cola_ingresar_o_priorizar(?, ?, ?, @p_posicion, @p_codigo_resp, @p_mensaje)',
+            [$idEstudiante, $idPeriodo, $idAdmin],
+            [
+                'posicion' => '@p_posicion',
+                'codigo' => '@p_codigo_resp',
+                'mensaje' => '@p_mensaje',
+            ]
+        );
+        return $res['out'];
+    }
+
+    public function gestionarTurnoCola(
+        string $accion,
+        ?int $idPeriodo,
+        ?int $idCola = null,
+        ?int $idEstudiante = null,
+        ?int $paramNum = null
+    ): array {
+        $res = MySQLConnection::callStoredProcedure(
+            'CALL sp_cola_atender_o_finalizar(?, ?, ?, ?, ?, @p_id_resultado, @p_id_est_out, @p_codigo_resp, @p_mensaje)',
+            [strtoupper(trim($accion)), $idPeriodo, $idCola, $idEstudiante, $paramNum],
+            [
+                'idResultado' => '@p_id_resultado',
+                'idEstudiante' => '@p_id_est_out',
+                'codigo' => '@p_codigo_resp',
+                'mensaje' => '@p_mensaje',
+            ]
+        );
+        return $res['out'];
+    }
+
+    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array
+    {
+        $res = MySQLConnection::callStoredProcedure('CALL sp_consultar_posicion_cola(?, ?)', [$idEstudiante, $idPeriodo]);
+        return $res['rows'][0] ?? null;
+    }
+
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): array
     {
         $res = MySQLConnection::callStoredProcedure(
@@ -229,5 +278,17 @@ final class MySQLEnrollmentRepository implements EnrollmentRepositoryInterface
         );
         $stmt->execute([':id_matricula' => $idMatricula]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool
+    {
+        $stmt = MySQLConnection::getConnection()->prepare(
+            'SELECT 1 FROM matriculas WHERE id_matricula = :id_mat AND id_estudiante = :id_est LIMIT 1'
+        );
+        $stmt->execute([
+            ':id_mat' => $idMatricula,
+            ':id_est' => $idEstudiante,
+        ]);
+        return (bool)$stmt->fetchColumn();
     }
 }

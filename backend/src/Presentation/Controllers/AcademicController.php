@@ -27,23 +27,35 @@ final class AcademicController
 
     public function listarFacultades(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $incluirInactivas = isset($_GET['incluirInactivas']) && (string)$_GET['incluirInactivas'] === '1';
         ApiResponse::success($this->useCase()->listarFacultades($incluirInactivas));
     }
 
     public function listarPlanes(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $idEscuela = isset($_GET['idEscuela']) ? (int)$_GET['idEscuela'] : null;
         ApiResponse::success($this->useCase()->listarPlanes($idEscuela));
     }
 
     public function listarPeriodos(): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         ApiResponse::success($this->useCase()->listarPeriodos());
     }
 
     public function obtenerMalla(string $idPlan): void
     {
+        if (AuthMiddleware::requireAuth() === null) {
+            return;
+        }
         $ciclo = isset($_GET['ciclo']) ? (int)$_GET['ciclo'] : null;
         ApiResponse::success($this->useCase()->obtenerMalla((int)$idPlan, $ciclo));
     }

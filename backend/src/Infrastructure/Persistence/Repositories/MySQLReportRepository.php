@@ -25,17 +25,18 @@ final class MySQLReportRepository implements ReportRepositoryInterface
     public function obtenerDatosConstancia(int $idMatricula): ?array
     {
         $stmtCab = $this->pdo->prepare(
-            "SELECT m.id_matricula, m.nro_constancia, m.estado, m.total_creditos,
+            "SELECT m.id_matricula, m.id_estudiante, m.nro_constancia, m.estado, m.total_creditos,
                     m.creditos_adicionales, m.tipo_matricula, m.fecha_matricula,
                     p.codigo_periodo, e.codigo_universitario,
                     CONCAT(u.apellidos, ', ', u.nombres) AS estudiante,
-                    ep.nombre AS escuela
+                    COALESCE(ep.nombre, 'Sin escuela asignada') AS escuela
              FROM matriculas m
              INNER JOIN periodos_academicos p ON p.id_periodo = m.id_periodo
              INNER JOIN estudiantes e ON e.id_estudiante = m.id_estudiante
              INNER JOIN usuarios u ON u.id_usuario = e.id_usuario
-             INNER JOIN escuelas_profesionales ep ON ep.id_escuela = e.id_escuela
-             WHERE m.id_matricula = :id"
+             LEFT JOIN escuelas_profesionales ep ON ep.id_escuela = e.id_escuela
+             WHERE m.id_matricula = :id
+               AND m.estado = 'CONFIRMADA'"
         );
         $stmtCab->execute([':id' => $idMatricula]);
         $cabecera = $stmtCab->fetch(PDO::FETCH_ASSOC);

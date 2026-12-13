@@ -41,6 +41,10 @@ CREATE PROCEDURE sp_guardar_estudiante_ficha(
 )
 proc_est: BEGIN
     DECLARE v_id_usuario   INT UNSIGNED DEFAULT NULL;
+    DECLARE v_esc_act      SMALLINT UNSIGNED;
+    DECLARE v_plan_act     SMALLINT UNSIGNED;
+    DECLARE v_esc_dest     SMALLINT UNSIGNED;
+    DECLARE v_plan_dest    SMALLINT UNSIGNED;
     DECLARE v_anio         YEAR;
     DECLARE v_cod_univ     VARCHAR(15);
     DECLARE v_plan_ok      INT DEFAULT 0;
@@ -157,8 +161,8 @@ proc_est: BEGIN
         SET p_codigo_resp = 'EXITO';
         SET p_mensaje     = CONCAT('Estudiante registrado con código universitario ', v_cod_univ, '.');
     ELSE
-        SELECT id_usuario, codigo_universitario
-        INTO   v_id_usuario, v_cod_univ
+        SELECT id_usuario, codigo_universitario, id_escuela, id_plan
+        INTO   v_id_usuario, v_cod_univ, v_esc_act, v_plan_act
         FROM   estudiantes
         WHERE  id_estudiante = p_id_estudiante
         FOR UPDATE;
@@ -195,15 +199,32 @@ proc_est: BEGIN
             END IF;
         END IF;
 
-        IF COALESCE(p_id_escuela, 0) > 0 AND COALESCE(p_id_plan, 0) > 0 THEN
+        SET v_esc_dest  = COALESCE(NULLIF(p_id_escuela, 0), v_esc_act);
+        SET v_plan_dest = COALESCE(NULLIF(p_id_plan, 0), v_plan_act);
+
+        IF v_esc_dest <> v_esc_act OR v_plan_dest <> v_plan_act THEN
             SELECT COUNT(*) INTO v_plan_ok
             FROM planes_estudio
-            WHERE id_plan = p_id_plan AND id_escuela = p_id_escuela;
+            WHERE id_plan = v_plan_dest AND id_escuela = v_esc_dest;
 
             IF v_plan_ok = 0 THEN
                 ROLLBACK;
                 SET p_codigo_resp = 'PLAN_NO_VALIDO';
                 SET p_mensaje     = 'El plan de estudios no pertenece a la escuela indicada.';
+                LEAVE proc_est;
+            END IF;
+
+            IF EXISTS (
+                SELECT 1
+                FROM matriculas m
+                INNER JOIN periodos_academicos pa ON pa.id_periodo = m.id_periodo
+                WHERE m.id_estudiante = p_id_estudiante
+                  AND pa.estado = 'ACTIVO'
+                  AND m.estado <> 'ANULADA'
+            ) THEN
+                ROLLBACK;
+                SET p_codigo_resp = 'MATRICULA_ACTIVA_EXISTENTE';
+                SET p_mensaje     = 'No se puede cambiar escuela o plan mientras el estudiante tenga matrícula vigente en el período activo.';
                 LEAVE proc_est;
             END IF;
         END IF;

@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Wallet,
-  CreditCard,
   AlertTriangle,
   Users,
   Receipt,
@@ -11,15 +10,12 @@ import {
   CheckCircle2,
   Printer,
   Download,
-  Building2,
   FileText,
   Sparkles,
   Loader2,
   Edit3,
   Eye,
   Banknote,
-  Landmark,
-  ArrowRightLeft,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -30,7 +26,6 @@ import type {
   ConceptoPagoRow,
   DeudaEstudianteRow,
   FacultadEscuelaRow,
-  MorosoPeriodoRow,
   ResumenFinancieroResponse,
   SeguimientoPagoRow,
 } from '../../types/modules';
@@ -42,7 +37,7 @@ import { QrVisual } from '../../components/ui/QrVisual';
 import { EscudoUNJBG } from '../../components/ui/EscudoUNJBG';
 import { downloadCsv } from '../../utils/exportCsv';
 
-type TabTesoreria = 'seguimiento' | 'conceptos' | 'liquidaciones';
+type TabTesoreria = 'seguimiento' | 'conceptos';
 
 const ESTADO_BADGE: Record<string, BadgeColor> = {
   PAGADO: 'emerald',
@@ -81,14 +76,12 @@ export const TesoreriaView: React.FC = () => {
   const [resumen, setResumen] = useState<ResumenFinancieroResponse | null>(null);
   const [seguimiento, setSeguimiento] = useState<SeguimientoPagoRow[]>([]);
   const [conceptos, setConceptos] = useState<ConceptoPagoRow[]>([]);
-  const [morosos, setMorosos] = useState<MorosoPeriodoRow[]>([]);
   const [facultades, setFacultades] = useState<FacultadEscuelaRow[]>([]);
 
   // Filtros
   const [searchQ, setSearchQ] = useState('');
   const [filterEscuela, setFilterEscuela] = useState<string>('');
   const [filterEstado, setFilterEstado] = useState<string>('ALL');
-  const [morosoSearch, setMorosoSearch] = useState('');
 
   // Modal Registrar Pago en Ventanilla
   const [pagoModalOpen, setPagoModalOpen] = useState(false);
@@ -180,18 +173,13 @@ export const TesoreriaView: React.FC = () => {
       if (filterEstado !== 'ALL') paramsSeg.estado = filterEstado;
       if (searchQ.trim()) paramsSeg.q = searchQ.trim();
 
-      const [resumenRes, segRes, concRes, facRes, morRes] = await Promise.all([
+      const [resumenRes, segRes, concRes, facRes] = await Promise.all([
         api.get<ApiResponse<ResumenFinancieroResponse>>('/finance/resumen', {
           params: selectedPeriodoId ? { idPeriodo: selectedPeriodoId } : {},
         }),
         api.get<ApiResponse<SeguimientoPagoRow[]>>('/finance/seguimiento', { params: paramsSeg }),
         api.get<ApiResponse<ConceptoPagoRow[]>>('/finance/conceptos?todos=1'),
         api.get<ApiResponse<FacultadEscuelaRow[]>>('/academic/facultades'),
-        selectedPeriodoId
-          ? api.get<ApiResponse<MorosoPeriodoRow[]>>('/finance/morosos', {
-              params: { idPeriodo: selectedPeriodoId },
-            })
-          : Promise.resolve({ data: { data: [] as MorosoPeriodoRow[] } }),
       ]);
 
       setResumen(resumenRes.data.data ?? null);
@@ -203,7 +191,6 @@ export const TesoreriaView: React.FC = () => {
         setCuotaConceptoId(firstActive.id_concepto);
       }
       setFacultades(facRes.data.data ?? []);
-      setMorosos(morRes.data.data ?? []);
     } catch (err) {
       showToast(extractApiError(err, 'Error al cargar datos financieros.'), 'error');
     } finally {
@@ -425,57 +412,6 @@ export const TesoreriaView: React.FC = () => {
     );
   };
 
-  const handleExportMorosos = () => {
-    if (morososFiltered.length === 0) {
-      showToast('No hay estudiantes morosos para exportar.', 'warning');
-      return;
-    }
-    downloadCsv(
-      `morosos_${periodoActualObj?.codigo_periodo ?? 'periodo'}.csv`,
-      ['Código Univ.', 'DNI', 'Estudiante', 'Escuela', 'Deuda Periodo', 'Pagado Periodo', 'Saldo Pendiente', 'Estado Financiero'],
-      morososFiltered.map((m) => [
-        m.codigo_universitario,
-        m.dni,
-        m.estudiante,
-        m.escuela,
-        m.monto_deuda_periodo,
-        m.monto_pagado_periodo,
-        m.saldo_pendiente_periodo,
-        m.estado_financiero,
-      ])
-    );
-  };
-
-  const morososFiltered = useMemo(() => {
-    const q = morosoSearch.trim().toLowerCase();
-    if (!q) return morosos;
-    return morosos.filter(
-      (m) =>
-        m.estudiante.toLowerCase().includes(q) ||
-        m.codigo_universitario.toLowerCase().includes(q) ||
-        m.dni.includes(q) ||
-        m.escuela.toLowerCase().includes(q)
-    );
-  }, [morosos, morosoSearch]);
-
-  const totalPorMetodo = useMemo(
-    () => (resumen?.por_metodo ?? []).reduce((acc, item) => acc + Number(item.total_recaudado), 0),
-    [resumen]
-  );
-
-  const metodoIcon = (metodo: string) => {
-    switch (metodo) {
-      case 'BANCO':
-        return <Landmark className="w-5 h-5 text-blue-600" />;
-      case 'TARJETA':
-        return <CreditCard className="w-5 h-5 text-purple-600" />;
-      case 'TRANSFERENCIA':
-        return <ArrowRightLeft className="w-5 h-5 text-amber-600" />;
-      default:
-        return <Banknote className="w-5 h-5 text-emerald-600" />;
-    }
-  };
-
   return (
     <div className="space-y-6 animate-fadeIn">
       {/* Cabecera */}
@@ -483,13 +419,13 @@ export const TesoreriaView: React.FC = () => {
         <div>
           <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-unjbg-navy/70">
             <Wallet className="w-4 h-4" />
-            Módulo 6 · Tesorería, Recaudación y TUPA
+            Tesorería y Pagos
           </div>
           <h1 className="text-2xl font-extrabold text-slate-900 mt-1">
-            Gestión de Pagos y Cierre de Caja
+            Gestión de Pagos y Comprobantes
           </h1>
           <p className="text-sm text-slate-500">
-            Control financiero en tiempo real, generación masiva de cuotas (Cursor #1) y comprobantes electrónicos con QR.
+            Seguimiento de deudas, emisión de cuotas y registro de pagos en ventanilla.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2.5">
@@ -550,9 +486,8 @@ export const TesoreriaView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 border-b border-slate-200 bg-slate-50/70">
           <div className="flex items-center gap-1 overflow-x-auto">
             {[
-              { id: 'seguimiento' as const, label: 'Seguimiento de Pagos', icon: Receipt },
-              { id: 'conceptos' as const, label: 'Catálogo TUPA', icon: FileText },
-              { id: 'liquidaciones' as const, label: 'Cierre de Caja y Morosos', icon: Building2 },
+              { id: 'seguimiento' as const, label: 'Seguimiento y Cobros', icon: Receipt },
+              { id: 'conceptos' as const, label: 'Conceptos de Pago', icon: FileText },
             ].map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
@@ -827,142 +762,6 @@ export const TesoreriaView: React.FC = () => {
             </div>
           </div>
         )}
-
-        {/* TAB 3: CIERRE DE CAJA Y MOROSOS */}
-        {activeTab === 'liquidaciones' && (
-          <div className="p-5 space-y-6">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 mb-3">
-                Resumen de Cierre de Caja por Canal de Recaudación ({periodoActualObj?.codigo_periodo ?? 'Global'})
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                {(resumen?.por_metodo ?? []).length === 0 ? (
-                  <div className="col-span-full p-6 rounded-xl border border-dashed border-slate-200 text-center text-sm text-slate-500">
-                    Aún no existen ingresos confirmados por canales de pago en este periodo.
-                  </div>
-                ) : (
-                  (resumen?.por_metodo ?? []).map((item) => {
-                    const pct = totalPorMetodo > 0 ? Math.round((Number(item.total_recaudado) / totalPorMetodo) * 100) : 0;
-                    return (
-                      <div key={item.metodo_pago} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                        <div className="flex items-center justify-between">
-                          <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
-                            {metodoIcon(item.metodo_pago)}
-                          </div>
-                          <span className="text-xs font-bold text-slate-500">{pct}% del total</span>
-                        </div>
-                        <div className="mt-3 text-xs font-bold uppercase text-slate-500">{item.metodo_pago}</div>
-                        <div className="text-xl font-extrabold text-slate-900 mt-0.5">
-                          {formatCurrency(item.total_recaudado)}
-                        </div>
-                        <div className="text-xs text-slate-400 mt-1">
-                          {item.transacciones} transacciones registradas
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-3">
-                          <div className="h-full bg-unjbg-navy rounded-full" style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Estudiantes con Deuda Pendiente / Morosidad ({morososFiltered.length})
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    Consulte el detalle de deudas vencidas para gestionar regularizaciones antes de matrícula.
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={morosoSearch}
-                      onChange={(e) => setMorosoSearch(e.target.value)}
-                      placeholder="Filtrar morosos..."
-                      className="pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-unjbg-navy"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleExportMorosos}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"
-                  >
-                    <Download className="w-4 h-4" />
-                    Exportar CSV
-                  </button>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-slate-50 text-slate-600 text-xs uppercase font-bold border-b border-slate-200">
-                    <tr>
-                      <th className="px-4 py-3">Estudiante</th>
-                      <th className="px-4 py-3">Escuela Profesional</th>
-                      <th className="px-4 py-3 text-right">Deuda Emitida</th>
-                      <th className="px-4 py-3 text-right">Pagado</th>
-                      <th className="px-4 py-3 text-right">Saldo Pendiente</th>
-                      <th className="px-4 py-3">Condición</th>
-                      <th className="px-4 py-3 text-right">Detalle</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {morososFiltered.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
-                          No hay estudiantes morosos registrados en el periodo seleccionado.
-                        </td>
-                      </tr>
-                    ) : (
-                      morososFiltered.map((m) => (
-                        <tr key={m.id_estudiante} className="hover:bg-slate-50">
-                          <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{m.estudiante}</div>
-                            <div className="text-xs font-mono text-slate-500">
-                              {m.codigo_universitario} · DNI {m.dni}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 text-slate-700">{m.escuela}</td>
-                          <td className="px-4 py-3 text-right font-mono">{formatCurrency(m.monto_deuda_periodo)}</td>
-                          <td className="px-4 py-3 text-right font-mono text-emerald-700">
-                            {formatCurrency(m.monto_pagado_periodo)}
-                          </td>
-                          <td className="px-4 py-3 text-right font-mono font-bold text-rose-600">
-                            {formatCurrency(m.saldo_pendiente_periodo)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <Badge color={Number(m.tiene_deuda_vencida) === 1 ? 'rose' : 'amber'} dot>
-                              {m.estado_financiero}
-                            </Badge>
-                          </td>
-                          <td className="px-4 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openStudentDrawer(m.id_estudiante, m.estudiante, m.codigo_universitario, m.escuela)
-                              }
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-unjbg-navy hover:bg-slate-50"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              Estado de Cuenta
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
       </div>
 
       {/* MODAL: REGISTRAR PAGO EN VENTANILLA */}
@@ -1050,11 +849,11 @@ export const TesoreriaView: React.FC = () => {
         )}
       </Modal>
 
-      {/* MODAL: GENERAR CUOTAS MASIVAS (CURSOR #1) */}
+      {/* MODAL: GENERAR CUOTAS MASIVAS */}
       <Modal
         open={cuotasModalOpen}
         onClose={() => setCuotasModalOpen(false)}
-        title="Emisión Masiva de Cuotas (Cursor #1)"
+        title="Emisión Masiva de Cuotas"
         subtitle={`Periodo objetivo: ${periodoActualObj?.codigo_periodo ?? 'No seleccionado'}`}
         icon={<Sparkles className="w-5 h-5" />}
         accent="gold"
@@ -1062,8 +861,7 @@ export const TesoreriaView: React.FC = () => {
       >
         <form onSubmit={handleGenerarCuotas} className="space-y-4">
           <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-relaxed">
-            <strong>Procedimiento almacenado Cursor #1:</strong> Recorre el padrón de estudiantes regulares activos y
-            genera de forma idempotente la orden de pago correspondiente si aún no ha sido emitida en el periodo.
+            Recorre el padrón de estudiantes regulares activos y genera la orden de pago correspondiente si aún no ha sido emitida en el periodo.
           </div>
 
           <div>

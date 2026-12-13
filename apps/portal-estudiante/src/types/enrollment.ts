@@ -156,10 +156,28 @@ export interface ListaEsperaRow {
   fecha_registro: string;
 }
 
+export interface ColaConfig {
+  modo: 'AUTOMATICO' | 'MANUAL';
+  minutosTurno: number;
+  maxSimultaneos: number;
+}
+
 export interface PosicionCola {
+  id_cola?: number;
+  id_estudiante?: number;
+  id_periodo?: number;
   posicion: number;
   priorizado: number;
   estado_cola: string;
+  hora_ingreso?: string | null;
+  hora_turno?: string | null;
+  estudiantes_adelante?: number | null;
+  total_en_espera?: number | null;
+  segundos_en_turno?: number | null;
+  segundos_restantes?: number | null;
+  modo_cola?: 'AUTOMATICO' | 'MANUAL';
+  minutos_turno?: number;
+  max_simultaneos?: number;
   minutos_espera?: number;
 }
 

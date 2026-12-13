@@ -33,7 +33,8 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
                 mc.codigo_escuela,
                 mc.escuela,
                 mc.id_plan,
-                mc.codigo_plan
+                mc.codigo_plan,
+                mc.plan_ids_csv
             FROM v_horarios_y_demanda_secciones v
             INNER JOIN aulas a_ref ON a_ref.id_aula = v.id_aula
             INNER JOIN facultades f_ref ON f_ref.id_facultad = a_ref.id_facultad
@@ -42,6 +43,7 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
                     mc_i.id_curso,
                     MIN(pe_i.id_plan) AS id_plan,
                     MIN(pe_i.codigo_plan) AS codigo_plan,
+                    GROUP_CONCAT(DISTINCT pe_i.id_plan ORDER BY pe_i.id_plan SEPARATOR ',') AS plan_ids_csv,
                     MIN(ep_i.id_escuela) AS id_escuela,
                     MIN(ep_i.codigo_escuela) AS codigo_escuela,
                     MIN(ep_i.nombre) AS escuela,
@@ -120,6 +122,7 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
                 mc.escuela,
                 mc.id_plan,
                 mc.codigo_plan,
+                mc.plan_ids_csv,
                 s.codigo_seccion,
                 s.turno,
                 s.id_aula,
@@ -147,6 +150,7 @@ final class MySQLScheduleRepository implements ScheduleRepositoryInterface
                     MIN(mc_i.ciclo) AS ciclo,
                     MIN(pe_i.id_plan) AS id_plan,
                     MIN(pe_i.codigo_plan) AS codigo_plan,
+                    GROUP_CONCAT(DISTINCT pe_i.id_plan ORDER BY pe_i.id_plan SEPARATOR ',') AS plan_ids_csv,
                     MIN(ep_i.id_escuela) AS id_escuela,
                     MIN(ep_i.codigo_escuela) AS codigo_escuela,
                     MIN(ep_i.nombre) AS escuela,
