@@ -80,11 +80,12 @@ final class FinanceController
         }
 
         $idPeriodo = isset($_GET['idPeriodo']) && (int)$_GET['idPeriodo'] > 0 ? (int)$_GET['idPeriodo'] : null;
+        $idFacultad = isset($_GET['idFacultad']) && (int)$_GET['idFacultad'] > 0 ? (int)$_GET['idFacultad'] : null;
         $idEscuela = isset($_GET['idEscuela']) && (int)$_GET['idEscuela'] > 0 ? (int)$_GET['idEscuela'] : null;
         $estado = isset($_GET['estado']) && trim((string)$_GET['estado']) !== '' ? (string)$_GET['estado'] : null;
         $busqueda = isset($_GET['q']) && trim((string)$_GET['q']) !== '' ? (string)$_GET['q'] : null;
 
-        ApiResponse::success($this->useCase()->listarSeguimiento($idPeriodo, $idEscuela, $estado, $busqueda));
+        ApiResponse::success($this->useCase()->listarSeguimiento($idPeriodo, $idEscuela, $estado, $busqueda, $idFacultad));
     }
 
     public function obtenerResumen(): void
@@ -94,7 +95,9 @@ final class FinanceController
         }
 
         $idPeriodo = isset($_GET['idPeriodo']) && (int)$_GET['idPeriodo'] > 0 ? (int)$_GET['idPeriodo'] : null;
-        ApiResponse::success($this->useCase()->obtenerResumen($idPeriodo));
+        $idFacultad = isset($_GET['idFacultad']) && (int)$_GET['idFacultad'] > 0 ? (int)$_GET['idFacultad'] : null;
+        $idEscuela = isset($_GET['idEscuela']) && (int)$_GET['idEscuela'] > 0 ? (int)$_GET['idEscuela'] : null;
+        ApiResponse::success($this->useCase()->obtenerResumen($idPeriodo, $idFacultad, $idEscuela));
     }
 
     public function guardarConcepto(): void
@@ -125,6 +128,32 @@ final class FinanceController
         }
 
         $spRes = $this->useCase()->generarCuotasMasivas(
+            $idConcepto,
+            $idPeriodo,
+            RequestValidator::optionalString($body, 'fechaVencimiento'),
+            (int)$auth['idUsuario']
+        );
+        ApiResponse::fromSpResult($spRes);
+    }
+
+    public function emitirDeudaIndividual(): void
+    {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR']);
+        if ($auth === null) {
+            return;
+        }
+
+        $body = Router::getJsonBody();
+        $idEstudiante = RequestValidator::positiveInt($body, 'idEstudiante');
+        $idConcepto = RequestValidator::positiveInt($body, 'idConcepto');
+        $idPeriodo = RequestValidator::positiveInt($body, 'idPeriodo');
+        if ($idEstudiante <= 0 || $idConcepto <= 0 || $idPeriodo <= 0) {
+            ApiResponse::error('idEstudiante, idConcepto e idPeriodo son obligatorios.', 400, 'DATOS_INCOMPLETOS');
+            return;
+        }
+
+        $spRes = $this->useCase()->emitirDeudaIndividual(
+            $idEstudiante,
             $idConcepto,
             $idPeriodo,
             RequestValidator::optionalString($body, 'fechaVencimiento'),

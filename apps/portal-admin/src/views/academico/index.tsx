@@ -14,6 +14,9 @@ import {
   CheckCircle2,
   AlertTriangle,
   X,
+  Lock,
+  Play,
+  Square,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -41,6 +44,36 @@ function toMysqlDateTime(dtLocal: string): string {
   if (!dtLocal) return '';
   const norm = dtLocal.replace('T', ' ');
   return norm.length === 16 ? `${norm}:00` : norm;
+}
+
+function formatLocalMysqlDt(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+function parseWindowState(
+  inicio?: string | null,
+  fin?: string | null,
+  periodEstado?: string
+): { label: string; color: BadgeColor; isOpen: boolean } {
+  if (periodEstado === 'CERRADO') {
+    return { label: 'CERRADA', color: 'rose', isOpen: false };
+  }
+  const nowMs = Date.now();
+  const iniMs = inicio ? new Date(inicio.replace(' ', 'T')).getTime() : NaN;
+  const finMs = fin ? new Date(fin.replace(' ', 'T')).getTime() : NaN;
+  if (!Number.isNaN(iniMs) && nowMs < iniMs) {
+    return { label: 'PROGRAMADA', color: 'blue', isOpen: false };
+  }
+  if (!Number.isNaN(finMs) && nowMs > finMs) {
+    return { label: 'CERRADA', color: 'rose', isOpen: false };
+  }
+  if (periodEstado !== 'ACTIVO') {
+    return { label: 'EN ESPERA DE ACTIVACIÓN', color: 'amber', isOpen: false };
+  }
+  return { label: 'ABIERTA', color: 'emerald', isOpen: true };
 }
 
 function planStatusColor(estado: string): BadgeColor {
@@ -91,6 +124,12 @@ export const AcademicoView: React.FC = () => {
   });
 
   const [planModalOpen, setPlanModalOpen] = useState(false);
+  const [cierreModal, setCierreModal] = useState<{
+    open: boolean;
+    periodo: PeriodoAcademico | null;
+    confirmCode: string;
+  }>({ open: false, periodo: null, confirmCode: '' });
+  const [executingCierre, setExecutingCierre] = useState(false);
   const [planForm, setPlanForm] = useState({
     idRegistro: 0,
     idEscuela: 1,
@@ -450,6 +489,23 @@ export const AcademicoView: React.FC = () => {
       showToast('La fecha fin de rectificación debe ser posterior al inicio de rectificación.', 'warning');
       return;
     }
+    if (
+      periodoForm.inicioMatricula &&
+      periodoForm.finRectificacion &&
+      new Date(periodoForm.finRectificacion) < new Date(periodoForm.inicioMatricula)
+    ) {
+      showToast('El cierre de rectificación no puede ser anterior al inicio de matrícula.', 'warning');
+      return;
+    }
+    if (
+      periodoForm.estado === 'ACTIVO' &&
+      periodos.some(
+        (p) => p.estado === 'ACTIVO' && p.id_periodo !== (periodoForm.idRegistro || 0)
+      )
+    ) {
+      showToast('Ya existe otro periodo ACTIVO. Ciérrelo o cámbielo primero.', 'warning');
+      return;
+    }
     setSaving(true);
     try {
       const payload: Record<string, unknown> = {
@@ -475,6 +531,100 @@ export const AcademicoView: React.FC = () => {
       showToast(extractApiError(err, 'No se pudo guardar el periodo académico.'), 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleQuickPeriodoWindow = async (
+    per: PeriodoAcademico,
+    mode: 'ABRIR_MATRICULA' | 'CERRAR_MATRICULA' | 'ABRIR_RECTIFICACION' | 'CERRAR_RECTIFICACION'
+  ) => {
+    const now = new Date();
+    const nowSql = formatLocalMysqlDt(now);
+    const in14DaysSql = formatLocalMysqlDt(new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000));
+    const in7DaysSql = formatLocalMysqlDt(new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000));
+
+    let nextEstado = per.estado;
+    let inicioMatricula = per.inicio_matricula;
+    let finMatricula = per.fin_matricula;
+    let inicioRectificacion = per.inicio_rectificacion;
+    let finRectificacion = per.fin_rectificacion;
+
+    if (mode === 'ABRIR_MATRICULA') {
+      if (per.estado === 'PROGRAMADO') {
+        const anotherActive = periodos.find(
+          (p) => p.estado === 'ACTIVO' && p.id_periodo !== per.id_periodo
+        );
+        if (anotherActive) {
+          showToast(
+            `Ya existe otro periodo ACTIVO (${anotherActive.codigo_periodo}). Ciérrelo primero.`,
+            'warning'
+          );
+          return;
+        }
+        nextEstado = 'ACTIVO';
+      }
+      inicioMatricula = nowSql;
+      if (!finMatricula || new Date(finMatricula.replace(' ', 'T')).getTime() <= now.getTime()) {
+        finMatricula = in14DaysSql;
+      }
+    } else if (mode === 'CERRAR_MATRICULA') {
+      finMatricula = formatLocalMysqlDt(new Date(now.getTime() - 1000));
+    } else if (mode === 'ABRIR_RECTIFICACION') {
+      inicioRectificacion = nowSql;
+      if (
+        !finRectificacion ||
+        new Date(finRectificacion.replace(' ', 'T')).getTime() <= now.getTime()
+      ) {
+        finRectificacion = in7DaysSql;
+      }
+    } else if (mode === 'CERRAR_RECTIFICACION') {
+      finRectificacion = formatLocalMysqlDt(new Date(now.getTime() - 1000));
+    }
+
+    setSaving(true);
+    try {
+      const { data } = await api.post<ApiResponse>('/academic/estructura/guardar', {
+        entidad: 'PERIODO',
+        idRegistro: per.id_periodo,
+        codigo: per.codigo_periodo,
+        anio: per.anio,
+        semestre: per.semestre,
+        estado: nextEstado,
+        fechaInicio: per.fecha_inicio,
+        fechaFin: per.fecha_fin,
+        inicioMatricula,
+        finMatricula,
+        inicioRectificacion,
+        finRectificacion,
+      });
+      showToast(data.message || 'Ventana del periodo actualizada.', 'success');
+      await Promise.all([loadStructure(), fetchGlobalPeriodos()]);
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo actualizar la ventana del periodo.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCierreSemestre = async () => {
+    const per = cierreModal.periodo;
+    if (!per) return;
+    if (cierreModal.confirmCode.trim().toUpperCase() !== per.codigo_periodo.toUpperCase()) {
+      showToast(`Escriba ${per.codigo_periodo} para confirmar el cierre.`, 'warning');
+      return;
+    }
+    setExecutingCierre(true);
+    try {
+      const { data } = await api.post<ApiResponse>('/reporting/cierre-semestre', {
+        idPeriodo: per.id_periodo,
+      });
+      showToast(data.message || `Periodo ${per.codigo_periodo} cerrado correctamente.`, 'success');
+      setCierreModal({ open: false, periodo: null, confirmCode: '' });
+      await Promise.all([loadStructure(), fetchGlobalPeriodos()]);
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo cerrar el semestre académico.'), 'error');
+    } finally {
+      setExecutingCierre(false);
     }
   };
 
@@ -552,10 +702,10 @@ export const AcademicoView: React.FC = () => {
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-xl font-extrabold text-[#0A2540] tracking-tight">
-                Módulo 3: Gestión y Control Curricular
+                Gestión y Control Curricular
               </h1>
               <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800 border border-blue-200">
-                CU-12 al CU-15
+                Estructura Académica
               </span>
             </div>
             <p className="text-xs text-slate-500 mt-1">
@@ -1074,64 +1224,203 @@ export const AcademicoView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {periodos.map((per) => (
-                  <div
-                    key={per.id_periodo}
-                    className={`bg-white rounded-xl border p-5 shadow-xs space-y-3 ${
-                      per.estado === 'ACTIVO'
-                        ? 'border-emerald-300 ring-1 ring-emerald-200'
-                        : 'border-slate-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-lg font-extrabold text-[#0A2540]">
-                          Semestre {per.codigo_periodo}
-                        </span>
-                        <Badge color={periodoStatusColor(per.estado)} dot>
-                          {per.estado}
-                        </Badge>
+              <div className="grid grid-cols-1 gap-4">
+                {periodos.map((per) => {
+                  const matWin = parseWindowState(
+                    per.inicio_matricula,
+                    per.fin_matricula,
+                    per.estado
+                  );
+                  const recWin = parseWindowState(
+                    per.inicio_rectificacion,
+                    per.fin_rectificacion,
+                    per.estado
+                  );
+                  return (
+                    <div
+                      key={per.id_periodo}
+                      className={`bg-white rounded-xl border p-5 shadow-xs space-y-4 ${
+                        per.estado === 'ACTIVO'
+                          ? 'border-emerald-300 ring-1 ring-emerald-200'
+                          : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="text-lg font-extrabold text-[#0A2540]">
+                            Año {per.anio} · Semestre {per.codigo_periodo}
+                          </span>
+                          <Badge color={periodoStatusColor(per.estado)} dot>
+                            {per.estado}
+                          </Badge>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openPeriodoModal(per)}
+                            className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-lg border border-slate-200 flex items-center gap-1"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            Editar Fechas
+                          </button>
+                          {per.estado === 'ACTIVO' && (
+                            <button
+                              type="button"
+                              disabled={saving}
+                              onClick={() =>
+                                setCierreModal({ open: true, periodo: per, confirmCode: '' })
+                              }
+                              className="px-3 py-1.5 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-lg flex items-center gap-1.5"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                              Cerrar Semestre
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => openPeriodoModal(per)}
-                        className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 rounded-lg border border-slate-200 flex items-center gap-1"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                        Editar Fechas
-                      </button>
-                    </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
-                      <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 uppercase block">
-                          Clases
-                        </span>
-                        <span className="font-mono text-slate-800 block mt-0.5">
-                          {per.fecha_inicio} → {per.fecha_fin}
-                        </span>
-                      </div>
-                      <div className="bg-blue-50/60 p-2.5 rounded-lg border border-blue-200">
-                        <span className="text-[10px] font-bold text-blue-700 uppercase block">
-                          Matrícula Regular
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-800 block mt-0.5">
-                          {per.inicio_matricula?.slice(0, 16)} → {per.fin_matricula?.slice(0, 16)}
-                        </span>
-                      </div>
-                      <div className="bg-amber-50/60 p-2.5 rounded-lg border border-amber-200">
-                        <span className="text-[10px] font-bold text-amber-800 uppercase block">
-                          Rectificación
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-800 block mt-0.5">
-                          {per.inicio_rectificacion?.slice(0, 16)} →{' '}
-                          {per.fin_rectificacion?.slice(0, 16)}
-                        </span>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                        {/* Bloque 1: Duración del Semestre */}
+                        <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-bold text-slate-600 uppercase">
+                              Semestre Académico
+                            </span>
+                            <Badge color={periodoStatusColor(per.estado)}>{per.estado}</Badge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                            <div>
+                              <span className="text-[10px] text-slate-400 uppercase block font-sans font-bold">
+                                Inicio
+                              </span>
+                              <span className="text-slate-900 font-semibold">{per.fecha_inicio}</span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-slate-400 uppercase block font-sans font-bold">
+                                Fin
+                              </span>
+                              <span className="text-slate-900 font-semibold">{per.fecha_fin}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Bloque 2: Ventana de Matrícula */}
+                        <div className="bg-blue-50/60 p-3.5 rounded-xl border border-blue-200 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-blue-800 uppercase">
+                              Matrícula
+                            </span>
+                            <Badge color={matWin.color} dot>
+                              {matWin.label}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                            <div>
+                              <span className="text-[10px] text-blue-600 uppercase block font-sans font-bold">
+                                Inicio
+                              </span>
+                              <span className="text-slate-900 font-semibold">
+                                {per.inicio_matricula?.slice(0, 16)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-blue-600 uppercase block font-sans font-bold">
+                                Fin
+                              </span>
+                              <span className="text-slate-900 font-semibold">
+                                {per.fin_matricula?.slice(0, 16)}
+                              </span>
+                            </div>
+                          </div>
+                          {per.estado !== 'CERRADO' && (
+                            <div className="pt-1 flex justify-end">
+                              {matWin.isOpen ? (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => handleQuickPeriodoWindow(per, 'CERRAR_MATRICULA')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
+                                >
+                                  <Square className="w-3 h-3" />
+                                  Cerrar matrícula ahora
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() => handleQuickPeriodoWindow(per, 'ABRIR_MATRICULA')}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  Aperturar matrícula ahora
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Bloque 3: Ventana de Rectificación */}
+                        <div className="bg-amber-50/60 p-3.5 rounded-xl border border-amber-200 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-amber-900 uppercase">
+                              Rectificación
+                            </span>
+                            <Badge color={recWin.color} dot>
+                              {recWin.label}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2 font-mono text-[11px]">
+                            <div>
+                              <span className="text-[10px] text-amber-700 uppercase block font-sans font-bold">
+                                Inicio
+                              </span>
+                              <span className="text-slate-900 font-semibold">
+                                {per.inicio_rectificacion?.slice(0, 16)}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-[10px] text-amber-700 uppercase block font-sans font-bold">
+                                Fin
+                              </span>
+                              <span className="text-slate-900 font-semibold">
+                                {per.fin_rectificacion?.slice(0, 16)}
+                              </span>
+                            </div>
+                          </div>
+                          {per.estado === 'ACTIVO' && (
+                            <div className="pt-1 flex justify-end">
+                              {recWin.isOpen ? (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() =>
+                                    handleQuickPeriodoWindow(per, 'CERRAR_RECTIFICACION')
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
+                                >
+                                  <Square className="w-3 h-3" />
+                                  Cerrar rectificación ahora
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={saving}
+                                  onClick={() =>
+                                    handleQuickPeriodoWindow(per, 'ABRIR_RECTIFICACION')
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold"
+                                >
+                                  <Play className="w-3 h-3" />
+                                  Abrir rectificación ahora
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </section>
           )}
@@ -1255,7 +1544,7 @@ export const AcademicoView: React.FC = () => {
         open={planModalOpen}
         onClose={() => setPlanModalOpen(false)}
         title={
-          planForm.idRegistro ? 'Editar Plan de Estudios (CU-13)' : 'Registrar Plan de Estudios (CU-13)'
+          planForm.idRegistro ? 'Editar Plan de Estudios' : 'Registrar Plan de Estudios'
         }
         accent="navy"
       >
@@ -1368,8 +1657,8 @@ export const AcademicoView: React.FC = () => {
         onClose={() => setCursoModalOpen(false)}
         title={
           cursoForm.idRegistro
-            ? 'Editar Asignatura Curricular (CU-14)'
-            : 'Registrar Nueva Asignatura en Malla (CU-14)'
+            ? 'Editar Asignatura Curricular'
+            : 'Registrar Nueva Asignatura en Malla'
         }
         accent="blue"
       >
@@ -1550,8 +1839,8 @@ export const AcademicoView: React.FC = () => {
         onClose={() => setPeriodoModalOpen(false)}
         title={
           periodoForm.idRegistro
-            ? 'Editar Periodo Académico (CU-15)'
-            : 'Registrar Nuevo Periodo Académico (CU-15)'
+            ? 'Editar Periodo Académico'
+            : 'Registrar Nuevo Periodo Académico'
         }
         accent="gold"
         size="lg"
@@ -1714,6 +2003,69 @@ export const AcademicoView: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal Confirmación Cierre de Semestre */}
+      <Modal
+        open={cierreModal.open}
+        onClose={() => setCierreModal({ open: false, periodo: null, confirmCode: '' })}
+        title="Confirmar Cierre Oficial de Semestre"
+        subtitle={`Periodo: ${cierreModal.periodo?.codigo_periodo ?? ''}`}
+        icon={<Lock className="w-5 h-5 text-rose-600" />}
+        accent="gold"
+        size="md"
+      >
+        <div className="space-y-4 text-xs">
+          <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 flex gap-2.5 leading-relaxed">
+            <AlertTriangle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+            <div>
+              <strong>Acción irreversible:</strong> consolida el historial del periodo{' '}
+              <strong>{cierreModal.periodo?.codigo_periodo}</strong>, recalcula promedios y cierra
+              el semestre para matrículas y rectificaciones.
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Escriba <span className="font-mono font-bold">{cierreModal.periodo?.codigo_periodo}</span>{' '}
+              para confirmar *
+            </label>
+            <input
+              type="text"
+              value={cierreModal.confirmCode}
+              onChange={(e) => setCierreModal((p) => ({ ...p, confirmCode: e.target.value }))}
+              placeholder={cierreModal.periodo?.codigo_periodo}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg font-mono font-bold"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => setCierreModal({ open: false, periodo: null, confirmCode: '' })}
+              className="px-4 py-2 font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={
+                executingCierre ||
+                cierreModal.confirmCode.trim().toUpperCase() !==
+                  (cierreModal.periodo?.codigo_periodo ?? '').toUpperCase()
+              }
+              onClick={handleCierreSemestre}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white font-bold"
+            >
+              {executingCierre ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Lock className="w-4 h-4" />
+              )}
+              Confirmar Cierre de Semestre
+            </button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

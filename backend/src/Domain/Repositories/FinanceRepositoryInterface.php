@@ -17,11 +17,13 @@ interface FinanceRepositoryInterface
 
     public function listarMorosos(?int $idPeriodo = null): array;
 
-    public function listarSeguimientoPagos(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null): array;
+    public function listarSeguimientoPagos(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null, ?int $idFacultad = null): array;
 
-    public function obtenerResumenFinanciero(?int $idPeriodo = null): array;
+    public function obtenerResumenFinanciero(?int $idPeriodo = null, ?int $idFacultad = null, ?int $idEscuela = null): array;
 
     public function guardarConceptoOGenerarCuotas(array $p, int $idAdmin): array;
+
+    public function emitirDeudaIndividual(int $idEstudiante, int $idConcepto, int $idPeriodo, ?string $fechaVencimiento, int $idAdmin): array;
 
     public function registrarPago(
         int $idDeuda,

@@ -16,7 +16,6 @@ const HorariosAulasView = lazy(() =>
   import('./views/horarios-aulas').then((m) => ({ default: m.HorariosAulasView }))
 );
 const TesoreriaView = lazy(() => import('./views/tesoreria').then((m) => ({ default: m.TesoreriaView })));
-const AnaliticaView = lazy(() => import('./views/analitica').then((m) => ({ default: m.AnaliticaView })));
 const RectificacionesView = lazy(() =>
   import('./views/rectificaciones').then((m) => ({ default: m.RectificacionesView }))
 );
@@ -62,7 +61,6 @@ export const App: React.FC = () => (
         <Route path="matricula" element={withSuspense(<CentroMatriculaView />)} />
         <Route path="horarios" element={withSuspense(<HorariosAulasView />)} />
         <Route path="pagos" element={withSuspense(<TesoreriaView />)} />
-        <Route path="reportes" element={withSuspense(<AnaliticaView />)} />
         <Route path="rectificacion" element={withSuspense(<RectificacionesView />)} />
       </Route>
       <Route path="*" element={<Navigate to="/seguridad" replace />} />

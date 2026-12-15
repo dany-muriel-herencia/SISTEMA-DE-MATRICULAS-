@@ -17,6 +17,8 @@ import {
   BadgeCheck,
   Loader2,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { useToastStore } from '../../store/toastStore';
@@ -27,7 +29,6 @@ import type {
   FacultadEscuelaRow,
   FichaMedica,
   KardexResponse,
-  MallaCursoRow,
   PlanEstudioRow,
 } from '../../types/modules';
 import { KpiCard } from '../../components/ui/KpiCard';
@@ -62,7 +63,6 @@ interface ResolutionFormState {
   idEstudiante: number;
   tipoResolucion:
     | 'TRASLADO'
-    | 'CONVALIDACION'
     | 'AMPLIACION_CREDITOS'
     | 'REINCORPORACION'
     | 'EXCEPCION_MATRICULA';
@@ -72,6 +72,15 @@ interface ResolutionFormState {
   nuevaEscuela: number;
   nuevoPlan: number;
   descripcion: string;
+}
+
+const PAGE_SIZE = 50;
+
+function normalizeText(str: string | null | undefined): string {
+  return (str ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
 }
 
 function statusBadgeColor(status: string): BadgeColor {
@@ -94,8 +103,11 @@ export const EstudiantesView: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
 
   const [estudiantes, setEstudiantes] = useState<EstudianteRow[]>([]);
+  const [facultadesList, setFacultadesList] = useState<
+    { id_facultad: number; codigo_facultad: string; nombre: string }[]
+  >([]);
   const [escuelas, setEscuelas] = useState<
-    { id_escuela: number; codigo_escuela: string; nombre: string }[]
+    { id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }[]
   >([]);
   const [planes, setPlanes] = useState<PlanEstudioRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -103,19 +115,19 @@ export const EstudiantesView: React.FC = () => {
 
   // Filtros
   const [query, setQuery] = useState('');
+  const [filterFacultad, setFilterFacultad] = useState('ALL');
   const [filterEscuela, setFilterEscuela] = useState('ALL');
   const [filterPlan, setFilterPlan] = useState('ALL');
   const [filterEstado, setFilterEstado] = useState('ALL');
+  const [filterDeuda, setFilterDeuda] = useState<'ALL' | 'CON_DEUDA' | 'SIN_DEUDA'>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Drawer Kárdex + Ficha Médica
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'kardex' | 'gestion' | 'ficha'>('kardex');
+  const [drawerTab, setDrawerTab] = useState<'kardex' | 'ficha'>('kardex');
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [kardex, setKardex] = useState<KardexResponse | null>(null);
   const [fichaMedica, setFichaMedica] = useState<FichaMedica | null>(null);
-  const [drawerMalla, setDrawerMalla] = useState<MallaCursoRow[]>([]);
-  const [drawerCicloFilter, setDrawerCicloFilter] = useState<string>('ALL');
-  const [savingHistCourseId, setSavingHistCourseId] = useState<number | null>(null);
 
   // Modal Alta/Edición Estudiante
   const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -170,19 +182,32 @@ export const EstudiantesView: React.FC = () => {
       }
 
       if (resFac.data?.ok && resFac.data.data) {
+        const mapFac = new Map<
+          number,
+          { id_facultad: number; codigo_facultad: string; nombre: string }
+        >();
         const mapEsc = new Map<
           number,
-          { id_escuela: number; codigo_escuela: string; nombre: string }
+          { id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }
         >();
         for (const r of resFac.data.data) {
+          if (r.id_facultad && r.facultad && !mapFac.has(r.id_facultad)) {
+            mapFac.set(r.id_facultad, {
+              id_facultad: r.id_facultad,
+              codigo_facultad: r.codigo_facultad || '',
+              nombre: r.facultad,
+            });
+          }
           if (r.id_escuela && r.escuela && !mapEsc.has(r.id_escuela)) {
             mapEsc.set(r.id_escuela, {
               id_escuela: r.id_escuela,
+              id_facultad: r.id_facultad,
               codigo_escuela: r.codigo_escuela || '',
               nombre: r.escuela,
             });
           }
         }
+        setFacultadesList(Array.from(mapFac.values()));
         setEscuelas(Array.from(mapEsc.values()));
       }
 
@@ -210,69 +235,79 @@ export const EstudiantesView: React.FC = () => {
     return { total, regulares, obsRet, egresados };
   }, [estudiantes]);
 
+  const escuelasFiltradas = useMemo(() => {
+    if (filterFacultad === 'ALL') return escuelas;
+    return escuelas.filter((esc) => String(esc.id_facultad) === filterFacultad);
+  }, [escuelas, filterFacultad]);
+
+  const planesFiltrados = useMemo(() => {
+    if (filterEscuela !== 'ALL') {
+      return planes.filter((p) => String(p.id_escuela) === filterEscuela);
+    }
+    if (filterFacultad !== 'ALL') {
+      const escIds = new Set(escuelasFiltradas.map((e) => e.id_escuela));
+      return planes.filter((p) => escIds.has(p.id_escuela));
+    }
+    return planes;
+  }, [planes, filterEscuela, filterFacultad, escuelasFiltradas]);
+
   const filteredEstudiantes = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query.trim());
     return estudiantes.filter((e) => {
+      if (filterFacultad !== 'ALL' && String(e.id_facultad) !== filterFacultad) return false;
       if (filterEscuela !== 'ALL' && String(e.id_escuela) !== filterEscuela) return false;
       if (filterPlan !== 'ALL' && String(e.id_plan) !== filterPlan) return false;
       if (filterEstado !== 'ALL' && e.estado_academico !== filterEstado) return false;
+      const saldo = Number(e.saldo_deuda_pendiente || 0);
+      if (filterDeuda === 'CON_DEUDA' && saldo <= 0) return false;
+      if (filterDeuda === 'SIN_DEUDA' && saldo > 0) return false;
       if (!q) return true;
       return (
-        e.codigo_universitario.toLowerCase().includes(q) ||
-        e.dni.toLowerCase().includes(q) ||
-        e.estudiante.toLowerCase().includes(q) ||
-        e.email_institucional.toLowerCase().includes(q)
+        normalizeText(e.codigo_universitario).includes(q) ||
+        normalizeText(e.dni).includes(q) ||
+        normalizeText(e.email_institucional).includes(q) ||
+        normalizeText(e.estudiante).includes(q) ||
+        normalizeText(`${e.nombres} ${e.apellidos}`).includes(q) ||
+        normalizeText(`${e.apellidos} ${e.nombres}`).includes(q)
       );
     });
-  }, [estudiantes, query, filterEscuela, filterPlan, filterEstado]);
+  }, [
+    estudiantes,
+    query,
+    filterFacultad,
+    filterEscuela,
+    filterPlan,
+    filterEstado,
+    filterDeuda,
+  ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, filterFacultad, filterEscuela, filterPlan, filterEstado, filterDeuda]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEstudiantes.length / PAGE_SIZE));
+  const paginatedEstudiantes = useMemo(
+    () => filteredEstudiantes.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredEstudiantes, currentPage]
+  );
 
   const openKardexDrawer = async (est: EstudianteRow) => {
     setDrawerTab('kardex');
-    setDrawerCicloFilter('ALL');
     setDrawerOpen(true);
     setDrawerLoading(true);
     setKardex(null);
     setFichaMedica(null);
-    setDrawerMalla([]);
     try {
-      const [resK, resF, resM] = await Promise.all([
+      const [resK, resF] = await Promise.all([
         api.get<ApiResponse<KardexResponse>>(`/students/${est.id_estudiante}/kardex`),
         api.get<ApiResponse<FichaMedica | null>>(`/students/${est.id_estudiante}/ficha-medica`),
-        api.get<ApiResponse<MallaCursoRow[]>>(`/academic/planes/${est.id_plan}/malla`),
       ]);
       if (resK.data?.ok && resK.data.data) setKardex(resK.data.data);
       if (resF.data?.ok) setFichaMedica(resF.data.data ?? null);
-      if (resM.data?.ok && resM.data.data) setDrawerMalla(resM.data.data);
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo obtener el kárdex del estudiante.'), 'error');
     } finally {
       setDrawerLoading(false);
-    }
-  };
-
-  const handleUpdateCourseHistory = async (
-    idCurso: number,
-    estado: 'APROBADO' | 'DESAPROBADO' | 'PENDIENTE',
-    notaFinal?: number
-  ) => {
-    if (!kardex) return;
-    setSavingHistCourseId(idCurso);
-    try {
-      const { data } = await api.post<ApiResponse>(`/students/${kardex.id_estudiante}/historial`, {
-        idCurso,
-        estado,
-        notaFinal,
-      });
-      showToast(data.message || 'Historial actualizado.', 'success');
-      const resK = await api.get<ApiResponse<KardexResponse>>(
-        `/students/${kardex.id_estudiante}/kardex`
-      );
-      if (resK.data?.ok && resK.data.data) setKardex(resK.data.data);
-      await loadData();
-    } catch (err) {
-      showToast(extractApiError(err, 'No se pudo actualizar el historial del curso.'), 'error');
-    } finally {
-      setSavingHistCourseId(null);
     }
   };
 
@@ -421,7 +456,7 @@ export const EstudiantesView: React.FC = () => {
         preset === 'TRASLADO'
           ? 'TRASLADO'
           : preset === 'EGRESO'
-          ? 'CONVALIDACION'
+          ? 'REINCORPORACION'
           : 'EXCEPCION_MATRICULA',
       numeroDoc: `RD-${new Date().getFullYear()}-${String(Math.floor(100 + Math.random() * 899))}`,
       fechaEfecto: new Date().toISOString().slice(0, 10),
@@ -516,9 +551,6 @@ export const EstudiantesView: React.FC = () => {
             <h1 className="text-xl md:text-2xl font-extrabold text-[#0A2540] tracking-tight">
               Directorio y Registro Académico de Estudiantes
             </h1>
-            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300 uppercase">
-              CU-08 / CU-10 / CU-16
-            </span>
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
             Universidad Nacional Jorge Basadre Grohmann (UNJBG) • Expedientes académicos, kárdex, ficha médica y resoluciones de movilidad.
@@ -643,14 +675,37 @@ export const EstudiantesView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">Facultad:</span>
+              <select
+                value={filterFacultad}
+                onChange={(e) => {
+                  setFilterFacultad(e.target.value);
+                  setFilterEscuela('ALL');
+                  setFilterPlan('ALL');
+                }}
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium max-w-[200px]"
+              >
+                <option value="ALL">Todas las Facultades</option>
+                {facultadesList.map((fac) => (
+                  <option key={fac.id_facultad} value={String(fac.id_facultad)}>
+                    {fac.codigo_facultad} - {fac.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <span className="text-slate-500 font-semibold">Escuela:</span>
               <select
                 value={filterEscuela}
-                onChange={(e) => setFilterEscuela(e.target.value)}
-                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
+                onChange={(e) => {
+                  setFilterEscuela(e.target.value);
+                  setFilterPlan('ALL');
+                }}
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium max-w-[210px]"
               >
                 <option value="ALL">Todas las Escuelas</option>
-                {escuelas.map((esc) => (
+                {escuelasFiltradas.map((esc) => (
                   <option key={esc.id_escuela} value={String(esc.id_escuela)}>
                     {esc.codigo_escuela} - {esc.nombre}
                   </option>
@@ -666,7 +721,7 @@ export const EstudiantesView: React.FC = () => {
                 className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
               >
                 <option value="ALL">Todos los Planes</option>
-                {planes.map((p) => (
+                {planesFiltrados.map((p) => (
                   <option key={p.id_plan} value={String(p.id_plan)}>
                     {p.codigo_plan}
                   </option>
@@ -689,13 +744,30 @@ export const EstudiantesView: React.FC = () => {
               </select>
             </div>
 
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">Deuda:</span>
+              <select
+                value={filterDeuda}
+                onChange={(e) =>
+                  setFilterDeuda(e.target.value as 'ALL' | 'CON_DEUDA' | 'SIN_DEUDA')
+                }
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
+              >
+                <option value="ALL">Todos</option>
+                <option value="CON_DEUDA">Con deuda pendiente</option>
+                <option value="SIN_DEUDA">Sin deuda</option>
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 setQuery('');
+                setFilterFacultad('ALL');
                 setFilterEscuela('ALL');
                 setFilterPlan('ALL');
                 setFilterEstado('ALL');
+                setFilterDeuda('ALL');
               }}
               className="p-2 border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-100"
               title="Limpiar filtros"
@@ -712,7 +784,7 @@ export const EstudiantesView: React.FC = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 text-[11px] font-bold uppercase tracking-wider">
-                <th className="py-3.5 px-4">Código (CU-08)</th>
+                <th className="py-3.5 px-4">Código</th>
                 <th className="py-3.5 px-4">Estudiante</th>
                 <th className="py-3.5 px-4">Escuela y Plan</th>
                 <th className="py-3.5 px-4">Créditos Aprobados</th>
@@ -736,7 +808,7 @@ export const EstudiantesView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredEstudiantes.map((est) => {
+                paginatedEstudiantes.map((est) => {
                   const pct = Math.min(100, Math.max(0, Number(est.avance_porcentual || 0)));
                   const ppa = Number(est.promedio_ponderado || 0);
                   const deuda = Number(est.saldo_deuda_pendiente || 0);
@@ -828,7 +900,7 @@ export const EstudiantesView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openKardexDrawer(est)}
-                            title="Ver Kárdex y Ficha Médica (CU-10)"
+                            title="Ver Kárdex y Ficha Médica"
                             className="p-1.5 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-blue-700 transition"
                           >
                             <BookOpenCheck className="w-4 h-4" />
@@ -836,7 +908,7 @@ export const EstudiantesView: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => openEditStudent(est)}
-                            title="Editar Expediente y Ficha (CU-16)"
+                            title="Editar Expediente y Ficha"
                             className="p-1.5 rounded-lg border border-slate-200 hover:border-slate-400 hover:bg-slate-100 text-slate-700 transition"
                           >
                             <Edit3 className="w-4 h-4" />
@@ -858,6 +930,41 @@ export const EstudiantesView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {filteredEstudiantes.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+            <div>
+              Mostrando{' '}
+              <strong className="text-slate-800">{(currentPage - 1) * PAGE_SIZE + 1}</strong>–
+              <strong className="text-slate-800">
+                {Math.min(currentPage * PAGE_SIZE, filteredEstudiantes.length)}
+              </strong>{' '}
+              de <strong className="text-slate-800">{filteredEstudiantes.length}</strong> estudiantes
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Anterior
+              </button>
+              <span className="font-mono text-slate-700 px-1">
+                Página {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Siguiente
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Drawer Historia Académica & Ficha Médica */}
@@ -950,18 +1057,6 @@ export const EstudiantesView: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => setDrawerTab('gestion')}
-                className={`pb-2.5 border-b-2 transition-colors flex items-center gap-1.5 ${
-                  drawerTab === 'gestion'
-                    ? 'border-[#0A2540] text-[#0A2540]'
-                    : 'border-transparent text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                Aprobados / Jalados ({drawerMalla.length})
-              </button>
-              <button
-                type="button"
                 onClick={() => setDrawerTab('ficha')}
                 className={`pb-2.5 border-b-2 transition-colors flex items-center gap-1.5 ${
                   drawerTab === 'ficha'
@@ -1029,134 +1124,6 @@ export const EstudiantesView: React.FC = () => {
                   </tbody>
                 </table>
               </div>
-            ) : drawerTab === 'gestion' ? (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs">
-                  <span className="text-slate-600">
-                    Marca cursos como <strong>Aprobado</strong>, <strong>Jalado</strong> o{' '}
-                    <strong>Pendiente</strong> para simular arrastres y prerrequisitos.
-                  </span>
-                  <select
-                    value={drawerCicloFilter}
-                    onChange={(e) => setDrawerCicloFilter(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold"
-                  >
-                    <option value="ALL">Todos los Ciclos</option>
-                    {Array.from(new Set(drawerMalla.map((c) => c.ciclo)))
-                      .sort((a, b) => a - b)
-                      .map((c) => (
-                        <option key={c} value={String(c)}>
-                          Ciclo {c}
-                        </option>
-                      ))}
-                  </select>
-                </div>
-
-                <div className="border border-slate-200 rounded-xl overflow-hidden max-h-[420px] overflow-y-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[10px] uppercase font-bold text-slate-500 border-b border-slate-200 sticky top-0">
-                      <tr>
-                        <th className="py-2.5 px-3">Ciclo / Curso</th>
-                        <th className="py-2.5 px-2 text-center">Estado Actual</th>
-                        <th className="py-2.5 px-3 text-right">Marcar Como</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {drawerMalla
-                        .filter(
-                          (c) => drawerCicloFilter === 'ALL' || String(c.ciclo) === drawerCicloFilter
-                        )
-                        .map((c) => {
-                          const matches = (kardex.historial ?? []).filter(
-                            (h) => h.codigo_curso === c.codigo_curso
-                          );
-                          const approvedRow = matches.find(
-                            (h) =>
-                              h.estado === 'CONVALIDADO' ||
-                              (h.estado === 'INSCRITO' &&
-                                h.nota_final !== null &&
-                                h.nota_final !== undefined &&
-                                Number(h.nota_final) >= 10.5)
-                          );
-                          const failedRow = matches.find(
-                            (h) =>
-                              h.estado === 'INSCRITO' &&
-                              h.nota_final !== null &&
-                              h.nota_final !== undefined &&
-                              Number(h.nota_final) < 10.5
-                          );
-                          const currentStatus = approvedRow
-                            ? 'APROBADO'
-                            : failedRow
-                            ? 'DESAPROBADO'
-                            : 'PENDIENTE';
-                          const busy = savingHistCourseId === c.id_curso;
-
-                          return (
-                            <tr key={c.id_curso} className="hover:bg-slate-50">
-                              <td className="py-2.5 px-3">
-                                <div className="font-mono text-[10px] font-bold text-blue-700">
-                                  Ciclo {c.ciclo} · {c.codigo_curso} ({c.creditos} cr.)
-                                </div>
-                                <div className="font-bold text-slate-900">{c.curso}</div>
-                              </td>
-                              <td className="py-2.5 px-2 text-center">
-                                {currentStatus === 'APROBADO' ? (
-                                  <Badge color="emerald">
-                                    Aprobado{' '}
-                                    {approvedRow?.nota_final != null
-                                      ? `(${Number(approvedRow.nota_final).toFixed(0)})`
-                                      : ''}
-                                  </Badge>
-                                ) : currentStatus === 'DESAPROBADO' ? (
-                                  <Badge color="rose">
-                                    Jalado ({Number(failedRow?.nota_final ?? 8).toFixed(0)})
-                                  </Badge>
-                                ) : (
-                                  <Badge color="slate">Pendiente</Badge>
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-right">
-                                <div className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void handleUpdateCourseHistory(c.id_curso, 'APROBADO', 14)
-                                    }
-                                    className="px-2 py-1 rounded border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 text-[10px] font-bold disabled:opacity-50"
-                                  >
-                                    Aprobar
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void handleUpdateCourseHistory(c.id_curso, 'DESAPROBADO', 8)
-                                    }
-                                    className="px-2 py-1 rounded border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 text-[10px] font-bold disabled:opacity-50"
-                                  >
-                                    Jalar (08)
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void handleUpdateCourseHistory(c.id_curso, 'PENDIENTE')
-                                    }
-                                    className="px-2 py-1 rounded border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 text-[10px] font-bold disabled:opacity-50"
-                                  >
-                                    Pendiente
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
             ) : (
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -1209,8 +1176,8 @@ export const EstudiantesView: React.FC = () => {
         onClose={() => setStudentModalOpen(false)}
         title={
           studentForm.idEstudiante
-            ? 'Editar Datos del Estudiante y Ficha Médica (CU-16)'
-            : 'Registrar Nuevo Estudiante (CU-08)'
+            ? 'Editar Datos del Estudiante y Ficha Médica'
+            : 'Registrar Nuevo Estudiante'
         }
         subtitle="Generación automática de código universitario y expediente completo"
         size="xl"
@@ -1580,7 +1547,6 @@ export const EstudiantesView: React.FC = () => {
                 className="w-full px-2.5 py-2 border border-slate-300 rounded-lg font-semibold"
               >
                 <option value="TRASLADO">TRASLADO</option>
-                <option value="CONVALIDACION">CONVALIDACION</option>
                 <option value="AMPLIACION_CREDITOS">AMPLIACION_CREDITOS</option>
                 <option value="REINCORPORACION">REINCORPORACION</option>
                 <option value="EXCEPCION_MATRICULA">EXCEPCION_MATRICULA</option>

@@ -37,14 +37,14 @@ final class FinanceUseCase
         return $this->repo->listarMorosos($idPeriodo);
     }
 
-    public function listarSeguimiento(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null): array
+    public function listarSeguimiento(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null, ?int $idFacultad = null): array
     {
-        return $this->repo->listarSeguimientoPagos($idPeriodo, $idEscuela, $estado, $busqueda);
+        return $this->repo->listarSeguimientoPagos($idPeriodo, $idEscuela, $estado, $busqueda, $idFacultad);
     }
 
-    public function obtenerResumen(?int $idPeriodo = null): array
+    public function obtenerResumen(?int $idPeriodo = null, ?int $idFacultad = null, ?int $idEscuela = null): array
     {
-        return $this->repo->obtenerResumenFinanciero($idPeriodo);
+        return $this->repo->obtenerResumenFinanciero($idPeriodo, $idFacultad, $idEscuela);
     }
 
     public function guardarConcepto(array $body, int $idAdmin): SpResult
@@ -81,6 +81,12 @@ final class FinanceUseCase
 
         $out = $this->repo->guardarConceptoOGenerarCuotas($payload, $idAdmin);
         return SpResult::fromOut($out, 'No se pudieron generar las cuotas del período.');
+    }
+
+    public function emitirDeudaIndividual(int $idEstudiante, int $idConcepto, int $idPeriodo, ?string $fechaVencimiento, int $idAdmin): SpResult
+    {
+        $out = $this->repo->emitirDeudaIndividual($idEstudiante, $idConcepto, $idPeriodo, $fechaVencimiento, $idAdmin);
+        return SpResult::fromOut($out, 'No se pudo emitir la deuda individual.');
     }
 
     public function registrarPago(

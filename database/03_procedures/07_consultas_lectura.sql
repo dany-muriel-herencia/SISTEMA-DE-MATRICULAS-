@@ -39,4 +39,42 @@ BEGIN
     ORDER BY c.codigo_curso;
 END$$
 
+DROP PROCEDURE IF EXISTS sp_consultar_posicion_cola$$
+CREATE PROCEDURE sp_consultar_posicion_cola(
+    IN p_id_estudiante INT UNSIGNED,
+    IN p_id_periodo    SMALLINT UNSIGNED
+)
+BEGIN
+    SELECT
+        cm.id_cola, cm.id_estudiante, cm.id_periodo, cm.posicion, cm.estado_cola,
+        cm.priorizado, cm.hora_ingreso, cm.hora_turno,
+        CASE
+            WHEN cm.estado_cola = 'EN_TURNO' AND cm.hora_turno IS NOT NULL
+            THEN TIMESTAMPDIFF(SECOND, cm.hora_turno, NOW())
+            ELSE NULL
+        END AS segundos_en_turno,
+        (
+            SELECT COUNT(*)
+            FROM cola_matricula c3
+            WHERE c3.id_periodo = p_id_periodo
+              AND c3.estado_cola = 'EN_ESPERA'
+        ) AS total_en_espera,
+        CASE cm.estado_cola
+            WHEN 'EN_ESPERA' THEN (
+                SELECT COUNT(*)
+                FROM cola_matricula c2
+                WHERE c2.id_periodo = p_id_periodo
+                  AND c2.estado_cola = 'EN_ESPERA'
+                  AND (
+                      c2.priorizado > cm.priorizado
+                      OR (c2.priorizado = cm.priorizado AND c2.posicion < cm.posicion)
+                  )
+            )
+            ELSE NULL
+        END AS estudiantes_adelante
+    FROM cola_matricula cm
+    WHERE cm.id_estudiante = p_id_estudiante
+      AND cm.id_periodo = p_id_periodo;
+END$$
+
 DELIMITER ;

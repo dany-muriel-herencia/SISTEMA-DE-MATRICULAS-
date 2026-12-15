@@ -28,13 +28,21 @@ final class ReportController
     // CU-31: Constancia de matrícula con QR y Hash SHA-256
     public function emitirConstanciaQr(string $idMatricula): void
     {
-        if (AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']) === null) {
+        $auth = AuthMiddleware::requireAuth(['ADMINISTRADOR', 'ESTUDIANTE']);
+        if ($auth === null) {
             return;
         }
 
         $data = $this->useCase()->emitirConstanciaQr((int)$idMatricula);
         if (!$data) {
-            ApiResponse::error('Matrícula no encontrada.', 404, 'MATRICULA_NO_ENCONTRADA');
+            ApiResponse::error('Matrícula confirmada no encontrada.', 404, 'MATRICULA_NO_ENCONTRADA');
+            return;
+        }
+        if (
+            strtoupper((string)($auth['rol'] ?? '')) === 'ESTUDIANTE'
+            && (int)($data['constancia']['id_estudiante'] ?? 0) !== (int)($auth['idEstudiante'] ?? 0)
+        ) {
+            ApiResponse::error('Solo puede consultar la constancia de su propia matrícula.', 403, 'ACCESO_DENEGADO');
             return;
         }
         ApiResponse::success($data, 'Constancia oficial con código QR y firma SHA-256 generada.');

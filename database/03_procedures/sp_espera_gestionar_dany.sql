@@ -194,7 +194,3 @@ proc_esp_gest: BEGIN
 END proc_esp_gest$$
 
 DELIMITER ;
-
--- Prueba rápida (Seed v4.0 - Sección 2 está 30/30 llena):
--- CALL sp_espera_gestionar('INSCRIBIR', 101, 2, @pos, @cod, @msg);
--- SELECT @pos, @cod, @msg;

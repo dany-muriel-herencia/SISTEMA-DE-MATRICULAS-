@@ -50,9 +50,25 @@ interface EnrollmentRepositoryInterface
 
     public function listarOfertaEstudiante(int $idEstudiante, int $idPeriodo): array;
 
+    public function listarColaPeriodo(int $idPeriodo): array;
+
+    public function ingresarOPriorizarCola(int $idEstudiante, int $idPeriodo, ?int $idAdmin = null): array;
+
+    public function gestionarTurnoCola(
+        string $accion,
+        ?int $idPeriodo,
+        ?int $idCola = null,
+        ?int $idEstudiante = null,
+        ?int $paramNum = null
+    ): array;
+
+    public function consultarPosicionCola(int $idEstudiante, int $idPeriodo): ?array;
+
     public function gestionarListaEspera(string $accion, int $idMatricula, int $idSeccion): array;
 
     public function promoverListaEspera(int $idSeccion): array;
 
     public function consultarListaEspera(int $idMatricula): array;
+
+    public function matriculaPerteneceAEstudiante(int $idMatricula, int $idEstudiante): bool;
 }

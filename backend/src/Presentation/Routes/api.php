@@ -38,7 +38,6 @@ return static function (Router $router): void {
     $router->post('/api/v1/auth/usuarios/guardar', [AuthController::class, 'guardarUsuario']);
     $router->put('/api/v1/auth/usuarios/{idUsuario}', [AuthController::class, 'guardarUsuario']);
     $router->put('/api/v1/auth/usuarios/{idUsuario}/estado', [AuthController::class, 'cambiarEstadoUsuario']);
-    $router->post('/api/v1/auth/roles/asignar', [AuthController::class, 'asignarRol']);
     $router->get('/api/v1/auth/auditoria', [AuthController::class, 'listarAuditoria']);
 
     // =========================================================================
@@ -48,19 +47,17 @@ return static function (Router $router): void {
     $router->post('/api/v1/students/guardar', [StudentController::class, 'guardar']);
     $router->put('/api/v1/students/{idEstudiante}', [StudentController::class, 'guardar']);
     $router->post('/api/v1/students/{idEstudiante}/resolucion', [StudentController::class, 'aplicarResolucion']);
-    $router->post('/api/v1/students/{idEstudiante}/historial', [StudentController::class, 'registrarHistorialCurso']);
     $router->get('/api/v1/students/{idEstudiante}/kardex', [StudentController::class, 'obtenerKardex']);
     $router->get('/api/v1/students/{idEstudiante}/ficha-medica', [StudentController::class, 'obtenerFichaMedica']);
 
     // =========================================================================
-    // M04: GESTIÓN CURRICULAR, PLANES Y PRERREQUISITOS
+    // M04: GESTIÓN CURRICULAR Y PERIODOS
     // =========================================================================
     $router->get('/api/v1/academic/facultades', [AcademicController::class, 'listarFacultades']);
     $router->get('/api/v1/academic/planes', [AcademicController::class, 'listarPlanes']);
     $router->get('/api/v1/academic/periodos', [AcademicController::class, 'listarPeriodos']);
     $router->get('/api/v1/academic/planes/{idPlan}/malla', [AcademicController::class, 'obtenerMalla']);
     $router->get('/api/v1/academic/periodos/activo', [AcademicController::class, 'obtenerPeriodoActivo']);
-    $router->post('/api/v1/academic/prerrequisitos/validar', [AcademicController::class, 'validarPrerrequisitos']);
     $router->post('/api/v1/academic/estructura/guardar', [AcademicController::class, 'guardarEstructura']);
 
     // =========================================================================
@@ -80,8 +77,6 @@ return static function (Router $router): void {
     // M05 & M06: MATRÍCULA TRANSACCIONAL Y LISTA DE ESPERA
     // =========================================================================
     $router->post('/api/v1/enrollment/registrar-completa', [EnrollmentController::class, 'registrarMatriculaCompleta']);
-    $router->post('/api/v1/enrollment/pre-validar', [EnrollmentController::class, 'preValidar']);
-    $router->post('/api/v1/enrollment/pendiente', [EnrollmentController::class, 'crearPendiente']);
     $router->post('/api/v1/enrollment/confirmar', [EnrollmentController::class, 'confirmar']);
     $router->post('/api/v1/enrollment/curso/inscribir', [EnrollmentController::class, 'inscribirCurso']);
     $router->post('/api/v1/enrollment/curso/retirar', [EnrollmentController::class, 'retirarCurso']);
@@ -90,8 +85,18 @@ return static function (Router $router): void {
     $router->get('/api/v1/enrollment/consultar/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'consultarMatricula']);
     $router->get('/api/v1/enrollment/oferta/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'listarOfertaEstudiante']);
 
+    // Cola 1: Turnos de matrícula en vivo
+    $router->get('/api/v1/enrollment/cola/config', [EnrollmentController::class, 'obtenerConfigCola']);
+    $router->post('/api/v1/enrollment/cola/config', [EnrollmentController::class, 'guardarConfigCola']);
+    $router->get('/api/v1/enrollment/cola/{idPeriodo}', [EnrollmentController::class, 'listarColaPeriodo']);
+    $router->post('/api/v1/enrollment/cola/ingresar', [EnrollmentController::class, 'ingresarCola']);
+    $router->post('/api/v1/enrollment/cola/atender-siguiente', [EnrollmentController::class, 'atenderSiguienteCola']);
+    $router->post('/api/v1/enrollment/cola/dar-pase', [EnrollmentController::class, 'darPaseCola']);
+    $router->post('/api/v1/enrollment/cola/finalizar', [EnrollmentController::class, 'finalizarTurnoCola']);
+    $router->post('/api/v1/enrollment/cola/abandonar', [EnrollmentController::class, 'abandonarCola']);
+    $router->get('/api/v1/enrollment/cola/posicion/{idEstudiante}/{idPeriodo}', [EnrollmentController::class, 'consultarPosicionCola']);
+
     // Cola 2: Lista de espera por sección llena
-    $router->post('/api/v1/enrollment/espera/gestionar', [EnrollmentController::class, 'gestionarListaEspera']);
     $router->post('/api/v1/enrollment/espera/inscribir', [EnrollmentController::class, 'inscribirListaEspera']);
     $router->post('/api/v1/enrollment/espera/cancelar', [EnrollmentController::class, 'cancelarListaEspera']);
     $router->post('/api/v1/enrollment/espera/promover', [EnrollmentController::class, 'promoverListaEspera']);
@@ -103,32 +108,22 @@ return static function (Router $router): void {
     $router->get('/api/v1/finance/conceptos', [FinanceController::class, 'listarConceptos']);
     $router->post('/api/v1/finance/conceptos/guardar', [FinanceController::class, 'guardarConcepto']);
     $router->post('/api/v1/finance/cuotas/generar', [FinanceController::class, 'generarCuotas']);
+    $router->post('/api/v1/finance/deudas/emitir', [FinanceController::class, 'emitirDeudaIndividual']);
     $router->get('/api/v1/finance/deudas/{idEstudiante}', [FinanceController::class, 'listarDeudasEstudiante']);
     $router->get('/api/v1/finance/comprobantes/{idEstudiante}', [FinanceController::class, 'listarComprobantesEstudiante']);
-    $router->get('/api/v1/finance/morosos', [FinanceController::class, 'listarMorosos']);
     $router->get('/api/v1/finance/seguimiento', [FinanceController::class, 'listarSeguimiento']);
     $router->get('/api/v1/finance/resumen', [FinanceController::class, 'obtenerResumen']);
     $router->post('/api/v1/finance/pagos/ventanilla', [FinanceController::class, 'registrarPago']);
 
     // =========================================================================
-    // M09 & M05-QR: REPORTES OFICIALES, CONSTANCIA QR, ACTAS Y CIERRE
+    // M09 & M05-QR: CONSTANCIA QR Y CIERRE DE SEMESTRE
     // =========================================================================
     $router->get('/api/v1/reporting/constancia/{idMatricula}', [ReportController::class, 'emitirConstanciaQr']);
-    $router->get('/api/v1/reporting/padron', [ReportController::class, 'obtenerPadron']);
-    $router->get('/api/v1/reporting/demanda/{idPeriodo}', [ReportController::class, 'obtenerDemanda']);
-    $router->get('/api/v1/reporting/nomina/{idSeccion}', [ReportController::class, 'obtenerNominaSeccion']);
-    $router->get('/api/v1/reporting/actas/{idSeccion}', [ReportController::class, 'emitirActaEvaluacion']);
-    $router->get('/api/v1/reporting/rendimiento/{idPeriodo}', [ReportController::class, 'obtenerRendimiento']);
-    $router->get('/api/v1/reporting/morosos/{idPeriodo}', [ReportController::class, 'obtenerMorosos']);
-    $router->post('/api/v1/reporting/notas/registrar', [ReportController::class, 'registrarNota']);
     $router->post('/api/v1/reporting/cierre-semestre', [ReportController::class, 'cerrarSemestre']);
 
     // =========================================================================
-    // M10: RECTIFICACIÓN DE MATRÍCULA (COLA 3 FIFO)
+    // M10: RECTIFICACIÓN DE MATRÍCULA (ATENCIÓN PRESENCIAL ADMIN)
     // =========================================================================
-    $router->get('/api/v1/rectification/pendientes', [RectificationController::class, 'listarPendientes']);
     $router->post('/api/v1/rectification/solicitar', [RectificationController::class, 'solicitar']);
     $router->post('/api/v1/rectification/aprobar', [RectificationController::class, 'aprobar']);
-    $router->post('/api/v1/rectification/rechazar', [RectificationController::class, 'rechazar']);
-    $router->post('/api/v1/rectification/procesar', [RectificationController::class, 'procesar']);
 };

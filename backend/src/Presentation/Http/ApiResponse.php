@@ -23,6 +23,7 @@ final class ApiResponse
             'ok' => true,
             'codigo' => 'EXITO',
             'mensaje' => $message,
+            'message' => $message,
             'data' => $data,
         ], $status);
     }
@@ -33,6 +34,7 @@ final class ApiResponse
             'ok' => false,
             'codigo' => $code,
             'mensaje' => $message,
+            'message' => $message,
         ];
         if ($details !== null) {
             $payload['detalles'] = $details;

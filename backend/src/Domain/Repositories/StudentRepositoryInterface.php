@@ -18,12 +18,4 @@ interface StudentRepositoryInterface
     public function guardarEstudianteFicha(array $p, int $idAdmin): array;
 
     public function aplicarResolucion(array $p, int $idAdmin): array;
-
-    public function registrarHistorialCurso(
-        int $idEstudiante,
-        int $idCurso,
-        string $estadoHistorial,
-        ?float $notaFinal,
-        int $idAdmin
-    ): array;
 }

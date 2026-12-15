@@ -37,6 +37,8 @@ proc_mat: BEGIN
     DECLARE v_ciclo_curso      TINYINT UNSIGNED DEFAULT NULL;
     DECLARE v_estado_acad      VARCHAR(20);
     DECLARE v_id_usuario_est   INT UNSIGNED;
+    DECLARE v_id_mat_prev      INT UNSIGNED DEFAULT NULL;
+    DECLARE v_estado_mat_prev  VARCHAR(20) DEFAULT NULL;
     DECLARE v_estado_cola      VARCHAR(20);
     DECLARE v_deuda_vencida    INT DEFAULT 0;
     DECLARE v_apto_medico      TINYINT(1) DEFAULT 0;
@@ -111,7 +113,21 @@ proc_mat: BEGIN
 
     START TRANSACTION;
 
-    -- 1) Matrícula directa con bloqueo transaccional FOR UPDATE (sin exigir turno previo en cola_matricula)
+    -- 1) Validar turno activo en Cola 1 cuando se matricula el estudiante (sin Admin)
+    IF p_id_admin IS NULL AND NOT EXISTS (
+        SELECT 1
+        FROM cola_matricula
+        WHERE id_estudiante = p_id_estudiante
+          AND id_periodo    = p_id_periodo
+          AND estado_cola   = 'EN_TURNO'
+        FOR UPDATE
+    ) THEN
+        ROLLBACK;
+        SET p_id_matricula = NULL;
+        SET p_codigo_resp  = 'SIN_TURNO_COLA';
+        SET p_mensaje      = 'Debe ingresar a la cola de matrícula y esperar el pase del administrador para confirmar.';
+        LEAVE proc_mat;
+    END IF;
 
     -- 2) Período, alumno hábil y no duplicidad
     SELECT COUNT(*), COALESCE(MAX(codigo_periodo), ''), COALESCE(MAX(semestre), 1)
@@ -143,7 +159,16 @@ proc_mat: BEGIN
         LEAVE proc_mat;
     END IF;
 
-    IF EXISTS (SELECT 1 FROM matriculas WHERE id_estudiante = p_id_estudiante AND id_periodo = p_id_periodo) THEN
+    SET v_id_mat_prev     = NULL;
+    SET v_estado_mat_prev = NULL;
+    SELECT id_matricula, estado
+    INTO   v_id_mat_prev, v_estado_mat_prev
+    FROM   matriculas
+    WHERE  id_estudiante = p_id_estudiante AND id_periodo = p_id_periodo
+    LIMIT  1
+    FOR UPDATE;
+
+    IF v_id_mat_prev IS NOT NULL AND v_estado_mat_prev <> 'ANULADA' THEN
         ROLLBACK;
         SET p_codigo_resp = 'MATRICULA_DUPLICADA';
         SET p_mensaje     = 'El estudiante ya cuenta con matrícula en este período.';
@@ -194,18 +219,40 @@ proc_mat: BEGIN
     SET v_cred_adicionales = fn_creditos_adicionales(p_id_estudiante, p_id_periodo);
     SET v_constancia       = CONCAT('MAT-', v_codigo_periodo, '-', LPAD(p_id_estudiante, 5, '0'));
 
-    -- 4) Crear cabecera de matrícula y bloquearla
-    INSERT INTO matriculas (
-        id_estudiante, id_periodo, tipo_matricula, estado, total_creditos, creditos_adicionales,
-        id_admin, bypass_cruces, bypass_deuda, bypass_medico, resolucion_excep, fecha_matricula, nro_constancia
-    ) VALUES (
-        p_id_estudiante, p_id_periodo, IF(p_id_admin IS NOT NULL AND v_rd IS NOT NULL, 'ESPECIAL', 'REGULAR'),
-        'PENDIENTE', 0, v_cred_adicionales,
-        p_id_admin, v_bypass_cruce, v_bypass_deuda, v_bypass_medico, v_rd, NOW(), v_constancia
-    );
+    -- 4) Crear o reutilizar cabecera (si previa ANULADA) y bloquearla
+    IF v_estado_mat_prev = 'ANULADA' THEN
+        DELETE FROM detalle_matricula    WHERE id_matricula = v_id_mat_prev;
+        DELETE FROM excepciones_matricula WHERE id_matricula = v_id_mat_prev;
+        DELETE FROM lista_espera_seccion  WHERE id_matricula = v_id_mat_prev;
 
-    SET p_id_matricula = LAST_INSERT_ID();
-    SELECT id_matricula INTO p_id_matricula FROM matriculas WHERE id_matricula = p_id_matricula FOR UPDATE;
+        UPDATE matriculas
+        SET tipo_matricula       = IF(p_id_admin IS NOT NULL AND v_rd IS NOT NULL, 'ESPECIAL', 'REGULAR'),
+            estado               = 'PENDIENTE',
+            total_creditos       = 0,
+            creditos_adicionales = v_cred_adicionales,
+            id_admin             = p_id_admin,
+            bypass_cruces        = v_bypass_cruce,
+            bypass_deuda         = v_bypass_deuda,
+            bypass_medico        = v_bypass_medico,
+            resolucion_excep     = v_rd,
+            fecha_matricula      = NOW(),
+            nro_constancia       = v_constancia
+        WHERE id_matricula = v_id_mat_prev;
+
+        SET p_id_matricula = v_id_mat_prev;
+    ELSE
+        INSERT INTO matriculas (
+            id_estudiante, id_periodo, tipo_matricula, estado, total_creditos, creditos_adicionales,
+            id_admin, bypass_cruces, bypass_deuda, bypass_medico, resolucion_excep, fecha_matricula, nro_constancia
+        ) VALUES (
+            p_id_estudiante, p_id_periodo, IF(p_id_admin IS NOT NULL AND v_rd IS NOT NULL, 'ESPECIAL', 'REGULAR'),
+            'PENDIENTE', 0, v_cred_adicionales,
+            p_id_admin, v_bypass_cruce, v_bypass_deuda, v_bypass_medico, v_rd, NOW(), v_constancia
+        );
+
+        SET p_id_matricula = LAST_INSERT_ID();
+        SELECT id_matricula INTO p_id_matricula FROM matriculas WHERE id_matricula = p_id_matricula FOR UPDATE;
+    END IF;
 
     IF v_bypass_deuda = 1 THEN
         INSERT INTO excepciones_matricula (id_matricula, tipo_excepcion, numero_rd, descripcion, id_admin)
@@ -361,9 +408,15 @@ proc_mat: BEGIN
         DELETE FROM tmp_secciones_matricula WHERE id_sec = v_id_seccion;
     END WHILE;
 
-    -- 6) Confirmar matrícula y auditar
+    -- 6) Confirmar matrícula, cerrar turno en cola y auditar
     SET v_total_cred = fn_calcular_creditos_matricula(p_id_matricula);
     UPDATE matriculas SET estado = 'CONFIRMADA', total_creditos = v_total_cred WHERE id_matricula = p_id_matricula;
+
+    UPDATE cola_matricula
+    SET estado_cola = 'FINALIZADO', hora_fin = NOW()
+    WHERE id_estudiante = p_id_estudiante
+      AND id_periodo    = p_id_periodo
+      AND estado_cola   IN ('EN_TURNO', 'EN_ESPERA');
 
     INSERT INTO auditoria (id_usuario, modulo, accion, tabla_afectada, id_registro, detalle)
     VALUES (

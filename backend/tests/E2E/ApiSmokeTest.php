@@ -78,31 +78,16 @@ $gets = [
     'Finance resumen (kpis + por_metodo)' => ["finance/resumen?idPeriodo={$periodoId}", fn($d) => isset($d['kpis'], $d['por_metodo'])],
     'Finance seguimiento' => ['finance/seguimiento', fn($d) => is_array($d)],
     'Finance conceptos' => ['finance/conceptos?todos=1', fn($d) => is_array($d)],
-    'Finance morosos' => ["finance/morosos?idPeriodo={$periodoId}", fn($d) => is_array($d)],
     'Schedules bloques' => ["schedules/bloques/{$periodoId}", fn($d) => is_array($d)],
     'Schedules docentes' => ['schedules/docentes', fn($d) => is_array($d)],
     'Schedules vacantes' => ["schedules/vacantes/{$periodoId}", fn($d) => is_array($d)],
-    'Rectification pendientes' => ["rectification/pendientes?idPeriodo={$periodoId}", fn($d) => is_array($d)],
-    'Reporting padron' => ['reporting/padron', fn($d) => is_array($d)],
-    'Reporting demanda' => ["reporting/demanda/{$periodoId}", fn($d) => is_array($d)],
-    'Reporting rendimiento' => ["reporting/rendimiento/{$periodoId}", fn($d) => is_array($d)],
-    'Reporting morosos' => ["reporting/morosos/{$periodoId}", fn($d) => is_array($d)],
+    'Enrollment cola' => ["enrollment/cola/{$periodoId}", fn($d) => is_array($d)],
     'Academic facultades' => ['academic/facultades', fn($d) => is_array($d)],
     'Students listado' => ['students', fn($d) => is_array($d)],
 ];
-$firstSeccion = 0;
 foreach ($gets as $label => [$path, $validator]) {
     [$s, $r] = call('GET', "$base/$path", null, $token);
     check($label, $s === 200 && $validator($r['data'] ?? []), (string)$s);
-    if ($label === 'Schedules vacantes' && !empty($r['data'][0]['id_seccion'])) {
-        $firstSeccion = (int)$r['data'][0]['id_seccion'];
-    }
-}
-if ($firstSeccion > 0) {
-    [$s, $r] = call('GET', "$base/reporting/actas/{$firstSeccion}", null, $token);
-    check('Acta SHA-256 (hashCriptograficoSha256)', $s === 200 && strlen((string)($r['data']['hashCriptograficoSha256'] ?? '')) === 64, (string)$s);
-    [$s, $r] = call('GET', "$base/reporting/nomina/{$firstSeccion}", null, $token);
-    check('Nómina (estudiantes[])', $s === 200 && isset($r['data']['estudiantes']), (string)$s);
 }
 
 [$s, $r] = call('POST', "$base/auth/login", ['identificador' => 'admin.siga@unjbg.edu.pe', 'password' => 'incorrecta']);

@@ -29,6 +29,10 @@ proc_proc_rec: BEGIN
     DECLARE v_origen       INT UNSIGNED;
     DECLARE v_destino      INT UNSIGNED;
     DECLARE v_dummy        INT UNSIGNED;
+    DECLARE v_per_estado   VARCHAR(20);
+    DECLARE v_ini_rec      DATETIME;
+    DECLARE v_fin_rec      DATETIME;
+    DECLARE v_cnt_aprob    INT DEFAULT 0;
     DECLARE v_resp         VARCHAR(25) DEFAULT 'EXITO';
     DECLARE v_msg_aux      VARCHAR(255) DEFAULT '';
     DECLARE v_errno        INT;
@@ -95,7 +99,31 @@ proc_proc_rec: BEGIN
         LEAVE proc_proc_rec;
     END IF;
 
-    -- Decisión: APROBAR
+    -- Decisión: APROBAR (revalidar ventana vigente del período y tope de 4 rectificaciones)
+    SELECT p.estado, p.inicio_rectificacion, p.fin_rectificacion
+    INTO   v_per_estado, v_ini_rec, v_fin_rec
+    FROM   matriculas m
+    INNER JOIN periodos_academicos p ON p.id_periodo = m.id_periodo
+    WHERE  m.id_matricula = v_id_matricula;
+
+    IF v_per_estado <> 'ACTIVO' OR NOW() < v_ini_rec OR NOW() > v_fin_rec THEN
+        ROLLBACK;
+        SET p_codigo_resp = 'FUERA_DE_PLAZO';
+        SET p_mensaje     = 'La ventana de rectificación del período no está activa actualmente.';
+        LEAVE proc_proc_rec;
+    END IF;
+
+    SELECT COUNT(*) INTO v_cnt_aprob
+    FROM   rectificaciones
+    WHERE  id_matricula = v_id_matricula AND estado = 'APROBADO';
+
+    IF v_cnt_aprob >= 4 THEN
+        ROLLBACK;
+        SET p_codigo_resp = 'LIMITE_RECTIFICACIONES';
+        SET p_mensaje     = 'El estudiante ya alcanzó el máximo de 4 rectificaciones aprobadas en el período.';
+        LEAVE proc_proc_rec;
+    END IF;
+
     SELECT tipo_movimiento, id_seccion, seccion_destino
     INTO   v_tipo, v_origen, v_destino
     FROM   detalle_rectificacion
