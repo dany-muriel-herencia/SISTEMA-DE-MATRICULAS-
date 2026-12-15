@@ -69,6 +69,14 @@ SOURCE 04_seeds/05_ambientes_horarios_esis_2026_II.sql;
 SOURCE 04_seeds/06_records_academicos_esis_realistas.sql;
 SOURCE 04_seeds/07_egresados_esis_completo.sql;
 SOURCE 04_seeds/08_padron_7_facultades_unjbg.sql;
+SOURCE 04_seeds/09_mallas_fiag_horarios_historial_2026.sql;
+SOURCE 04_seeds/10_mallas_fain_horarios_historial_2026.sql;
+SOURCE 04_seeds/11_mallas_fcje_horarios_historial_2026.sql;
+SOURCE 04_seeds/12_mallas_fcag_horarios_historial_2026.sql;
+SOURCE 04_seeds/13_mallas_facs_horarios_historial_2026.sql;
+SOURCE 04_seeds/14_mallas_faci_horarios_historial_2026.sql;
+SOURCE 04_seeds/15_mallas_fech_horarios_historial_2026.sql;
+SOURCE 04_seeds/16_tesoreria_y_ajustes_2026.sql;
 
 -- 6. Verificación Automática de Consistencia
 SOURCE 05_verificacion/01_consistencia.sql;

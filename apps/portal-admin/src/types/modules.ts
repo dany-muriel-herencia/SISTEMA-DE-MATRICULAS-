@@ -432,6 +432,9 @@ export interface SeguimientoPagoRow {
   codigo_universitario: string;
   dni: string;
   estudiante: string;
+  id_facultad?: number;
+  codigo_facultad?: string;
+  facultad?: string;
   id_escuela: number;
   codigo_escuela: string;
   escuela: string;
@@ -458,6 +461,7 @@ export interface ResumenFinancieroResponse {
   kpis: {
     total_deudas: number;
     total_estudiantes: number;
+    estudiantes_con_deuda?: number;
     pagos_completados: number;
     pagos_pendientes: number;
     pagos_vencidos: number;

@@ -17,6 +17,8 @@ import {
   BadgeCheck,
   Loader2,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { useToastStore } from '../../store/toastStore';
@@ -72,6 +74,15 @@ interface ResolutionFormState {
   descripcion: string;
 }
 
+const PAGE_SIZE = 50;
+
+function normalizeText(str: string | null | undefined): string {
+  return (str ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 function statusBadgeColor(status: string): BadgeColor {
   const s = status.toUpperCase();
   if (s === 'REGULAR') return 'emerald';
@@ -92,8 +103,11 @@ export const EstudiantesView: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
 
   const [estudiantes, setEstudiantes] = useState<EstudianteRow[]>([]);
+  const [facultadesList, setFacultadesList] = useState<
+    { id_facultad: number; codigo_facultad: string; nombre: string }[]
+  >([]);
   const [escuelas, setEscuelas] = useState<
-    { id_escuela: number; codigo_escuela: string; nombre: string }[]
+    { id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }[]
   >([]);
   const [planes, setPlanes] = useState<PlanEstudioRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,9 +115,12 @@ export const EstudiantesView: React.FC = () => {
 
   // Filtros
   const [query, setQuery] = useState('');
+  const [filterFacultad, setFilterFacultad] = useState('ALL');
   const [filterEscuela, setFilterEscuela] = useState('ALL');
   const [filterPlan, setFilterPlan] = useState('ALL');
   const [filterEstado, setFilterEstado] = useState('ALL');
+  const [filterDeuda, setFilterDeuda] = useState<'ALL' | 'CON_DEUDA' | 'SIN_DEUDA'>('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Drawer Kárdex + Ficha Médica
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -165,19 +182,32 @@ export const EstudiantesView: React.FC = () => {
       }
 
       if (resFac.data?.ok && resFac.data.data) {
+        const mapFac = new Map<
+          number,
+          { id_facultad: number; codigo_facultad: string; nombre: string }
+        >();
         const mapEsc = new Map<
           number,
-          { id_escuela: number; codigo_escuela: string; nombre: string }
+          { id_escuela: number; id_facultad: number; codigo_escuela: string; nombre: string }
         >();
         for (const r of resFac.data.data) {
+          if (r.id_facultad && r.facultad && !mapFac.has(r.id_facultad)) {
+            mapFac.set(r.id_facultad, {
+              id_facultad: r.id_facultad,
+              codigo_facultad: r.codigo_facultad || '',
+              nombre: r.facultad,
+            });
+          }
           if (r.id_escuela && r.escuela && !mapEsc.has(r.id_escuela)) {
             mapEsc.set(r.id_escuela, {
               id_escuela: r.id_escuela,
+              id_facultad: r.id_facultad,
               codigo_escuela: r.codigo_escuela || '',
               nombre: r.escuela,
             });
           }
         }
+        setFacultadesList(Array.from(mapFac.values()));
         setEscuelas(Array.from(mapEsc.values()));
       }
 
@@ -205,21 +235,61 @@ export const EstudiantesView: React.FC = () => {
     return { total, regulares, obsRet, egresados };
   }, [estudiantes]);
 
+  const escuelasFiltradas = useMemo(() => {
+    if (filterFacultad === 'ALL') return escuelas;
+    return escuelas.filter((esc) => String(esc.id_facultad) === filterFacultad);
+  }, [escuelas, filterFacultad]);
+
+  const planesFiltrados = useMemo(() => {
+    if (filterEscuela !== 'ALL') {
+      return planes.filter((p) => String(p.id_escuela) === filterEscuela);
+    }
+    if (filterFacultad !== 'ALL') {
+      const escIds = new Set(escuelasFiltradas.map((e) => e.id_escuela));
+      return planes.filter((p) => escIds.has(p.id_escuela));
+    }
+    return planes;
+  }, [planes, filterEscuela, filterFacultad, escuelasFiltradas]);
+
   const filteredEstudiantes = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = normalizeText(query.trim());
     return estudiantes.filter((e) => {
+      if (filterFacultad !== 'ALL' && String(e.id_facultad) !== filterFacultad) return false;
       if (filterEscuela !== 'ALL' && String(e.id_escuela) !== filterEscuela) return false;
       if (filterPlan !== 'ALL' && String(e.id_plan) !== filterPlan) return false;
       if (filterEstado !== 'ALL' && e.estado_academico !== filterEstado) return false;
+      const saldo = Number(e.saldo_deuda_pendiente || 0);
+      if (filterDeuda === 'CON_DEUDA' && saldo <= 0) return false;
+      if (filterDeuda === 'SIN_DEUDA' && saldo > 0) return false;
       if (!q) return true;
       return (
-        e.codigo_universitario.toLowerCase().includes(q) ||
-        e.dni.toLowerCase().includes(q) ||
-        e.estudiante.toLowerCase().includes(q) ||
-        e.email_institucional.toLowerCase().includes(q)
+        normalizeText(e.codigo_universitario).includes(q) ||
+        normalizeText(e.dni).includes(q) ||
+        normalizeText(e.email_institucional).includes(q) ||
+        normalizeText(e.estudiante).includes(q) ||
+        normalizeText(`${e.nombres} ${e.apellidos}`).includes(q) ||
+        normalizeText(`${e.apellidos} ${e.nombres}`).includes(q)
       );
     });
-  }, [estudiantes, query, filterEscuela, filterPlan, filterEstado]);
+  }, [
+    estudiantes,
+    query,
+    filterFacultad,
+    filterEscuela,
+    filterPlan,
+    filterEstado,
+    filterDeuda,
+  ]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [query, filterFacultad, filterEscuela, filterPlan, filterEstado, filterDeuda]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredEstudiantes.length / PAGE_SIZE));
+  const paginatedEstudiantes = useMemo(
+    () => filteredEstudiantes.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filteredEstudiantes, currentPage]
+  );
 
   const openKardexDrawer = async (est: EstudianteRow) => {
     setDrawerTab('kardex');
@@ -605,14 +675,37 @@ export const EstudiantesView: React.FC = () => {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">Facultad:</span>
+              <select
+                value={filterFacultad}
+                onChange={(e) => {
+                  setFilterFacultad(e.target.value);
+                  setFilterEscuela('ALL');
+                  setFilterPlan('ALL');
+                }}
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium max-w-[200px]"
+              >
+                <option value="ALL">Todas las Facultades</option>
+                {facultadesList.map((fac) => (
+                  <option key={fac.id_facultad} value={String(fac.id_facultad)}>
+                    {fac.codigo_facultad} - {fac.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex items-center gap-1.5">
               <span className="text-slate-500 font-semibold">Escuela:</span>
               <select
                 value={filterEscuela}
-                onChange={(e) => setFilterEscuela(e.target.value)}
-                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
+                onChange={(e) => {
+                  setFilterEscuela(e.target.value);
+                  setFilterPlan('ALL');
+                }}
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium max-w-[210px]"
               >
                 <option value="ALL">Todas las Escuelas</option>
-                {escuelas.map((esc) => (
+                {escuelasFiltradas.map((esc) => (
                   <option key={esc.id_escuela} value={String(esc.id_escuela)}>
                     {esc.codigo_escuela} - {esc.nombre}
                   </option>
@@ -628,7 +721,7 @@ export const EstudiantesView: React.FC = () => {
                 className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
               >
                 <option value="ALL">Todos los Planes</option>
-                {planes.map((p) => (
+                {planesFiltrados.map((p) => (
                   <option key={p.id_plan} value={String(p.id_plan)}>
                     {p.codigo_plan}
                   </option>
@@ -651,13 +744,30 @@ export const EstudiantesView: React.FC = () => {
               </select>
             </div>
 
+            <div className="flex items-center gap-1.5">
+              <span className="text-slate-500 font-semibold">Deuda:</span>
+              <select
+                value={filterDeuda}
+                onChange={(e) =>
+                  setFilterDeuda(e.target.value as 'ALL' | 'CON_DEUDA' | 'SIN_DEUDA')
+                }
+                className="py-1.5 px-2.5 border border-slate-300 rounded-lg bg-white text-xs text-slate-700 font-medium"
+              >
+                <option value="ALL">Todos</option>
+                <option value="CON_DEUDA">Con deuda pendiente</option>
+                <option value="SIN_DEUDA">Sin deuda</option>
+              </select>
+            </div>
+
             <button
               type="button"
               onClick={() => {
                 setQuery('');
+                setFilterFacultad('ALL');
                 setFilterEscuela('ALL');
                 setFilterPlan('ALL');
                 setFilterEstado('ALL');
+                setFilterDeuda('ALL');
               }}
               className="p-2 border border-slate-200 rounded-lg text-slate-500 hover:bg-slate-100"
               title="Limpiar filtros"
@@ -698,7 +808,7 @@ export const EstudiantesView: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredEstudiantes.map((est) => {
+                paginatedEstudiantes.map((est) => {
                   const pct = Math.min(100, Math.max(0, Number(est.avance_porcentual || 0)));
                   const ppa = Number(est.promedio_ponderado || 0);
                   const deuda = Number(est.saldo_deuda_pendiente || 0);
@@ -820,6 +930,41 @@ export const EstudiantesView: React.FC = () => {
             </tbody>
           </table>
         </div>
+        {filteredEstudiantes.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-xs text-slate-500">
+            <div>
+              Mostrando{' '}
+              <strong className="text-slate-800">{(currentPage - 1) * PAGE_SIZE + 1}</strong>–
+              <strong className="text-slate-800">
+                {Math.min(currentPage * PAGE_SIZE, filteredEstudiantes.length)}
+              </strong>{' '}
+              de <strong className="text-slate-800">{filteredEstudiantes.length}</strong> estudiantes
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+                Anterior
+              </button>
+              <span className="font-mono text-slate-700 px-1">
+                Página {currentPage} / {totalPages}
+              </span>
+              <button
+                type="button"
+                disabled={currentPage >= totalPages}
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              >
+                Siguiente
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Drawer Historia Académica & Ficha Médica */}

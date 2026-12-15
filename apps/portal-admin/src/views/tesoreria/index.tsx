@@ -16,6 +16,10 @@ import {
   Edit3,
   Eye,
   Banknote,
+  UserPlus,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
@@ -25,6 +29,7 @@ import type {
   ComprobanteRow,
   ConceptoPagoRow,
   DeudaEstudianteRow,
+  EstudianteRow,
   FacultadEscuelaRow,
   ResumenFinancieroResponse,
   SeguimientoPagoRow,
@@ -54,6 +59,8 @@ const TIPO_CONCEPTO_BADGE: Record<string, BadgeColor> = {
   CONSTANCIA: 'amber',
 };
 
+const PAGE_SIZE = 50;
+
 function formatCurrency(val: number | string | null | undefined): string {
   const num = Number(val ?? 0);
   return `S/ ${num.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -80,8 +87,21 @@ export const TesoreriaView: React.FC = () => {
 
   // Filtros
   const [searchQ, setSearchQ] = useState('');
+  const [debouncedSearchQ, setDebouncedSearchQ] = useState('');
+  const [filterFacultad, setFilterFacultad] = useState<string>('');
   const [filterEscuela, setFilterEscuela] = useState<string>('');
-  const [filterEstado, setFilterEstado] = useState<string>('ALL');
+  const [filterEstado, setFilterEstado] = useState<string>('CON_DEUDA');
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Modal Cobro Individual / Buscar Alumno
+  const [individualModalOpen, setIndividualModalOpen] = useState(false);
+  const [studentQuery, setStudentQuery] = useState('');
+  const [studentResults, setStudentResults] = useState<EstudianteRow[]>([]);
+  const [searchingStudents, setSearchingStudents] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState<EstudianteRow | null>(null);
+  const [individualConceptoId, setIndividualConceptoId] = useState<number>(0);
+  const [individualFechaVenc, setIndividualFechaVenc] = useState<string>(defaultDueDate());
+  const [savingIndividual, setSavingIndividual] = useState(false);
 
   // Modal Registrar Pago en Ventanilla
   const [pagoModalOpen, setPagoModalOpen] = useState(false);
@@ -154,53 +174,121 @@ export const TesoreriaView: React.FC = () => {
     [periodos, selectedPeriodoId]
   );
 
+  const facultadesList = useMemo(() => {
+    const map = new Map<number, string>();
+    facultades.forEach((f) => {
+      if (f.id_facultad && f.facultad) {
+        map.set(f.id_facultad, `${f.codigo_facultad ?? ''} — ${f.facultad}`);
+      }
+    });
+    return Array.from(map.entries()).map(([id_facultad, nombre]) => ({ id_facultad, nombre }));
+  }, [facultades]);
+
   const escuelasList = useMemo(() => {
     const map = new Map<number, string>();
     facultades.forEach((f) => {
+      if (filterFacultad && String(f.id_facultad) !== filterFacultad) return;
       if (f.id_escuela && f.escuela) {
         map.set(f.id_escuela, `${f.codigo_escuela ?? ''} — ${f.escuela}`);
       }
     });
     return Array.from(map.entries()).map(([id_escuela, nombre]) => ({ id_escuela, nombre }));
-  }, [facultades]);
+  }, [facultades, filterFacultad]);
 
-  const loadBaseData = useCallback(async () => {
-    setLoading(true);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQ(searchQ.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQ]);
+
+  const loadCatalogos = useCallback(async () => {
     try {
-      const paramsSeg: Record<string, string | number> = {};
-      if (selectedPeriodoId) paramsSeg.idPeriodo = selectedPeriodoId;
-      if (filterEscuela) paramsSeg.idEscuela = filterEscuela;
-      if (filterEstado !== 'ALL') paramsSeg.estado = filterEstado;
-      if (searchQ.trim()) paramsSeg.q = searchQ.trim();
-
-      const [resumenRes, segRes, concRes, facRes] = await Promise.all([
-        api.get<ApiResponse<ResumenFinancieroResponse>>('/finance/resumen', {
-          params: selectedPeriodoId ? { idPeriodo: selectedPeriodoId } : {},
-        }),
-        api.get<ApiResponse<SeguimientoPagoRow[]>>('/finance/seguimiento', { params: paramsSeg }),
+      const [concRes, facRes] = await Promise.all([
         api.get<ApiResponse<ConceptoPagoRow[]>>('/finance/conceptos?todos=1'),
         api.get<ApiResponse<FacultadEscuelaRow[]>>('/academic/facultades'),
+      ]);
+      const concList = concRes.data.data ?? [];
+      setConceptos(concList);
+      if (concList.length > 0) {
+        const firstActive = concList.find((c) => Number(c.vigente) === 1) ?? concList[0];
+        setCuotaConceptoId((prev) => (prev === 0 ? firstActive.id_concepto : prev));
+        setIndividualConceptoId((prev) => (prev === 0 ? firstActive.id_concepto : prev));
+      }
+      setFacultades(facRes.data.data ?? []);
+    } catch (err) {
+      showToast(extractApiError(err, 'Error al cargar catálogos de tesorería.'), 'error');
+    }
+  }, [showToast]);
+
+  const loadSeguimientoYResumen = useCallback(async () => {
+    setLoading(true);
+    try {
+      const paramsRes: Record<string, string | number> = {};
+      if (selectedPeriodoId) paramsRes.idPeriodo = selectedPeriodoId;
+      if (filterFacultad) paramsRes.idFacultad = filterFacultad;
+      if (filterEscuela) paramsRes.idEscuela = filterEscuela;
+
+      const paramsSeg: Record<string, string | number> = { ...paramsRes };
+      if (filterEstado !== 'ALL') paramsSeg.estado = filterEstado;
+      if (debouncedSearchQ) paramsSeg.q = debouncedSearchQ;
+
+      const [resumenRes, segRes] = await Promise.all([
+        api.get<ApiResponse<ResumenFinancieroResponse>>('/finance/resumen', { params: paramsRes }),
+        api.get<ApiResponse<SeguimientoPagoRow[]>>('/finance/seguimiento', { params: paramsSeg }),
       ]);
 
       setResumen(resumenRes.data.data ?? null);
       setSeguimiento(segRes.data.data ?? []);
-      const concList = concRes.data.data ?? [];
-      setConceptos(concList);
-      if (concList.length > 0 && cuotaConceptoId === 0) {
-        const firstActive = concList.find((c) => Number(c.vigente) === 1) ?? concList[0];
-        setCuotaConceptoId(firstActive.id_concepto);
-      }
-      setFacultades(facRes.data.data ?? []);
     } catch (err) {
       showToast(extractApiError(err, 'Error al cargar datos financieros.'), 'error');
     } finally {
       setLoading(false);
     }
-  }, [selectedPeriodoId, filterEscuela, filterEstado, searchQ, cuotaConceptoId, showToast]);
+  }, [selectedPeriodoId, filterFacultad, filterEscuela, filterEstado, debouncedSearchQ, showToast]);
+
+  const loadBaseData = useCallback(async () => {
+    await Promise.all([loadCatalogos(), loadSeguimientoYResumen()]);
+  }, [loadCatalogos, loadSeguimientoYResumen]);
 
   useEffect(() => {
-    loadBaseData();
-  }, [loadBaseData]);
+    loadCatalogos();
+  }, [loadCatalogos]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+    loadSeguimientoYResumen();
+  }, [loadSeguimientoYResumen]);
+
+  useEffect(() => {
+    if (!individualModalOpen) return;
+    const q = studentQuery.trim();
+    if (q.length < 2) {
+      setStudentResults([]);
+      setSearchingStudents(false);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      setSearchingStudents(true);
+      try {
+        const { data } = await api.get<ApiResponse<EstudianteRow[]>>('/students', {
+          params: { q },
+        });
+        setStudentResults((data.data ?? []).slice(0, 15));
+      } catch {
+        setStudentResults([]);
+      } finally {
+        setSearchingStudents(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [individualModalOpen, studentQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(seguimiento.length / PAGE_SIZE));
+  const paginatedSeguimiento = useMemo(
+    () => seguimiento.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [seguimiento, currentPage]
+  );
 
   const openStudentDrawer = async (idEstudiante: number, nombre: string, codigo: string, escuela?: string) => {
     setDrawerStudent({ idEstudiante, nombre, codigo, escuela });
@@ -252,7 +340,7 @@ export const TesoreriaView: React.FC = () => {
       });
       showToast(data.message || 'Pago registrado correctamente en caja.', 'success');
       setPagoModalOpen(false);
-      await loadBaseData();
+      await loadSeguimientoYResumen();
       if (drawerOpen && drawerStudent) {
         await openStudentDrawer(drawerStudent.idEstudiante, drawerStudent.nombre, drawerStudent.codigo, drawerStudent.escuela);
       }
@@ -290,11 +378,51 @@ export const TesoreriaView: React.FC = () => {
         'success'
       );
       setCuotasModalOpen(false);
-      await loadBaseData();
+      await loadSeguimientoYResumen();
     } catch (err) {
       showToast(extractApiError(err, 'Error al ejecutar la generación masiva de cuotas.'), 'error');
     } finally {
       setGeneratingCuotas(false);
+    }
+  };
+
+  const openIndividualModal = () => {
+    setStudentQuery('');
+    setStudentResults([]);
+    setSelectedStudent(null);
+    setIndividualFechaVenc(defaultDueDate());
+    setIndividualModalOpen(true);
+  };
+
+  const handleEmitirIndividual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedStudent) {
+      showToast('Busque y seleccione un estudiante primero.', 'warning');
+      return;
+    }
+    if (!selectedPeriodoId) {
+      showToast('Seleccione un periodo académico en la barra superior.', 'warning');
+      return;
+    }
+    if (!individualConceptoId) {
+      showToast('Seleccione un concepto TUPA vigente.', 'warning');
+      return;
+    }
+    setSavingIndividual(true);
+    try {
+      const { data } = await api.post<ApiResponse<{ idDeuda?: number }>>('/finance/deudas/emitir', {
+        idEstudiante: selectedStudent.id_estudiante,
+        idConcepto: individualConceptoId,
+        idPeriodo: selectedPeriodoId,
+        fechaVencimiento: individualFechaVenc,
+      });
+      showToast(data.message || 'Orden de pago emitida al estudiante.', 'success');
+      setIndividualModalOpen(false);
+      await loadSeguimientoYResumen();
+    } catch (err) {
+      showToast(extractApiError(err, 'No se pudo emitir la orden de pago.'), 'error');
+    } finally {
+      setSavingIndividual(false);
     }
   };
 
@@ -346,7 +474,7 @@ export const TesoreriaView: React.FC = () => {
       const { data } = await api.post<ApiResponse<unknown>>('/finance/conceptos/guardar', payload);
       showToast(data.message || 'Concepto TUPA guardado.', 'success');
       setConceptoModalOpen(false);
-      await loadBaseData();
+      await loadCatalogos();
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo guardar el concepto TUPA.'), 'error');
     } finally {
@@ -365,7 +493,7 @@ export const TesoreriaView: React.FC = () => {
         vigente: Number(c.vigente) === 1 ? 0 : 1,
       });
       showToast('Estado de vigencia actualizado.', 'success');
-      await loadBaseData();
+      await loadCatalogos();
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo actualizar la vigencia.'), 'error');
     }
@@ -431,6 +559,14 @@ export const TesoreriaView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
+            onClick={openIndividualModal}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-unjbg-navy/30 bg-white text-unjbg-navy text-sm font-bold shadow-sm hover:bg-slate-50 transition"
+          >
+            <UserPlus className="w-4 h-4" />
+            Cobro Individual / Alumno
+          </button>
+          <button
+            type="button"
             onClick={() => setCuotasModalOpen(true)}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-unjbg-navy text-white text-sm font-bold shadow-sm hover:bg-unjbg-navy/90 transition"
           >
@@ -473,9 +609,9 @@ export const TesoreriaView: React.FC = () => {
           accent="rose"
         />
         <KpiCard
-          label="Estudiantes con Deuda Emitida"
-          value={resumen?.kpis.total_estudiantes ?? 0}
-          subtext={`${resumen?.kpis.total_deudas ?? 0} registros en ${periodoActualObj?.codigo_periodo ?? 'todos'}`}
+          label="Estudiantes con Deuda"
+          value={resumen?.kpis.estudiantes_con_deuda ?? 0}
+          subtext={`${(resumen?.kpis.pagos_pendientes ?? 0) + (resumen?.kpis.pagos_vencidos ?? 0)} cuotas con saldo en ${periodoActualObj?.codigo_periodo ?? 'todos'}`}
           icon={<Users className="w-5 h-5" />}
           accent="navy"
         />
@@ -513,21 +649,46 @@ export const TesoreriaView: React.FC = () => {
         {/* TAB 1: SEGUIMIENTO DE PAGOS */}
         {activeTab === 'seguimiento' && (
           <div className="p-5 space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center gap-3">
+            <div className="flex flex-col xl:flex-row xl:items-center gap-3">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={searchQ}
                   onChange={(e) => setSearchQ(e.target.value)}
-                  placeholder="Buscar por código universitario, DNI, estudiante o N° comprobante..."
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-unjbg-navy/20 focus:border-unjbg-navy outline-none"
+                  placeholder="Buscar por código, DNI, nombre completo, N° comprobante o N° operación..."
+                  className="w-full pl-10 pr-8 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-unjbg-navy/20 focus:border-unjbg-navy outline-none"
                 />
+                {searchQ && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQ('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    title="Limpiar búsqueda"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
+              <select
+                value={filterFacultad}
+                onChange={(e) => {
+                  setFilterFacultad(e.target.value);
+                  setFilterEscuela('');
+                }}
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white min-w-[180px] max-w-[240px]"
+              >
+                <option value="">Todas las Facultades</option>
+                {facultadesList.map((fac) => (
+                  <option key={fac.id_facultad} value={fac.id_facultad}>
+                    {fac.nombre}
+                  </option>
+                ))}
+              </select>
               <select
                 value={filterEscuela}
                 onChange={(e) => setFilterEscuela(e.target.value)}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white min-w-[210px]"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white min-w-[200px] max-w-[250px]"
               >
                 <option value="">Todas las Escuelas</option>
                 {escuelasList.map((esc) => (
@@ -539,18 +700,19 @@ export const TesoreriaView: React.FC = () => {
               <select
                 value={filterEstado}
                 onChange={(e) => setFilterEstado(e.target.value)}
-                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white font-medium"
               >
+                <option value="CON_DEUDA">Solo con deuda pendiente</option>
                 <option value="ALL">Todos los estados</option>
-                <option value="PAGADO">Pagado</option>
-                <option value="PENDIENTE">Pendiente</option>
+                <option value="PENDIENTE">Pendiente (por vencer)</option>
                 <option value="VENCIDO">Vencido</option>
                 <option value="FRACCIONADO">Fraccionado</option>
+                <option value="PAGADO">Pagado</option>
               </select>
               <button
                 type="button"
                 onClick={handleExportSeguimiento}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"
+                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50"
               >
                 <Download className="w-4 h-4" />
                 CSV
@@ -581,11 +743,34 @@ export const TesoreriaView: React.FC = () => {
                   ) : seguimiento.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="px-4 py-12 text-center text-slate-500">
-                        No se encontraron registros de pagos o deudas para los filtros aplicados.
+                        <p className="font-medium text-slate-600">
+                          {filterEstado === 'CON_DEUDA'
+                            ? 'No hay estudiantes con deuda pendiente en los filtros actuales.'
+                            : 'No se encontraron registros de pagos o deudas para los filtros aplicados.'}
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                          {filterEstado === 'CON_DEUDA' && (
+                            <button
+                              type="button"
+                              onClick={() => setFilterEstado('ALL')}
+                              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Ver todos los estados (incl. pagados)
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={openIndividualModal}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-unjbg-navy text-white text-xs font-bold hover:bg-unjbg-navy/90"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Emitir Cobro Individual
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ) : (
-                    seguimiento.map((row) => (
+                    paginatedSeguimiento.map((row) => (
                       <tr key={row.id_deuda} className="hover:bg-slate-50/80 transition">
                         <td className="px-4 py-3">
                           <div className="font-bold text-slate-800">{row.estudiante}</div>
@@ -686,6 +871,42 @@ export const TesoreriaView: React.FC = () => {
                 </tbody>
               </table>
             </div>
+
+            {seguimiento.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-xs text-slate-500">
+                <div>
+                  Mostrando{' '}
+                  <strong className="text-slate-800">{(currentPage - 1) * PAGE_SIZE + 1}</strong>–
+                  <strong className="text-slate-800">
+                    {Math.min(currentPage * PAGE_SIZE, seguimiento.length)}
+                  </strong>{' '}
+                  de <strong className="text-slate-800">{seguimiento.length}</strong> registros
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={currentPage <= 1}
+                    onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    Anterior
+                  </button>
+                  <span className="font-mono text-slate-700 px-1">
+                    Página {currentPage} / {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    Siguiente
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -847,6 +1068,158 @@ export const TesoreriaView: React.FC = () => {
             </div>
           </form>
         )}
+      </Modal>
+
+      {/* MODAL: EMITIR COBRO INDIVIDUAL / BUSCAR ALUMNO */}
+      <Modal
+        open={individualModalOpen}
+        onClose={() => setIndividualModalOpen(false)}
+        title="Cobro Individual y Consulta de Alumno"
+        subtitle={`Periodo objetivo: ${periodoActualObj?.codigo_periodo ?? 'No seleccionado'}`}
+        icon={<UserPlus className="w-5 h-5" />}
+        accent="navy"
+        size="md"
+      >
+        <form onSubmit={handleEmitirIndividual} className="space-y-4">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Buscar estudiante (código, DNI o nombre)
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={studentQuery}
+                onChange={(e) => {
+                  setStudentQuery(e.target.value);
+                  setSelectedStudent(null);
+                }}
+                placeholder="Escriba al menos 2 caracteres (ej. 2024-119001 o Pérez)..."
+                className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-sm focus:ring-2 focus:ring-unjbg-navy/20 focus:border-unjbg-navy outline-none"
+              />
+            </div>
+
+            {searchingStudents && (
+              <div className="mt-2 text-xs text-slate-500 flex items-center gap-1.5">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Buscando en el padrón...
+              </div>
+            )}
+
+            {!selectedStudent && studentResults.length > 0 && (
+              <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-white">
+                {studentResults.map((st) => (
+                  <button
+                    key={st.id_estudiante}
+                    type="button"
+                    onClick={() => setSelectedStudent(st)}
+                    className="w-full text-left px-3 py-2 hover:bg-blue-50/70 transition flex items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="text-xs font-bold text-slate-900">{st.estudiante}</div>
+                      <div className="text-[11px] text-slate-500 font-mono">
+                        {st.codigo_universitario} · DNI {st.dni} · {st.escuela}
+                      </div>
+                    </div>
+                    <Badge color={Number(st.saldo_deuda_pendiente) > 0 ? 'amber' : 'emerald'}>
+                      {Number(st.saldo_deuda_pendiente) > 0
+                        ? `Deuda S/ ${Number(st.saldo_deuda_pendiente).toFixed(2)}`
+                        : 'Sin deuda'}
+                    </Badge>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!selectedStudent &&
+              !searchingStudents &&
+              studentQuery.trim().length >= 2 &&
+              studentResults.length === 0 && (
+                <div className="mt-2 text-xs text-slate-500 italic">
+                  No se encontraron estudiantes con ese criterio.
+                </div>
+              )}
+          </div>
+
+          {selectedStudent && (
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3">
+              <div>
+                <div className="text-xs font-extrabold text-unjbg-navy">
+                  {selectedStudent.estudiante}
+                </div>
+                <div className="text-[11px] font-mono text-slate-600 mt-0.5">
+                  {selectedStudent.codigo_universitario} · DNI {selectedStudent.dni}
+                </div>
+                <div className="text-[11px] text-slate-500">{selectedStudent.escuela}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIndividualModalOpen(false);
+                  openStudentDrawer(
+                    selectedStudent.id_estudiante,
+                    selectedStudent.estudiante,
+                    selectedStudent.codigo_universitario,
+                    selectedStudent.escuela
+                  );
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-unjbg-navy text-xs font-bold hover:bg-slate-100 shrink-0"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Ver Estado de Cuenta
+              </button>
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Concepto TUPA a emitir</label>
+            <select
+              value={individualConceptoId}
+              onChange={(e) => setIndividualConceptoId(Number(e.target.value))}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+              required
+            >
+              {conceptos
+                .filter((c) => Number(c.vigente) === 1)
+                .map((c) => (
+                  <option key={c.id_concepto} value={c.id_concepto}>
+                    {c.codigo_tupa} — {c.nombre} ({formatCurrency(c.monto)})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Fecha límite de vencimiento
+            </label>
+            <input
+              type="date"
+              required
+              value={individualFechaVenc}
+              onChange={(e) => setIndividualFechaVenc(e.target.value)}
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setIndividualModalOpen(false)}
+              className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600 hover:bg-slate-50"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              disabled={savingIndividual || !selectedStudent}
+              className="inline-flex items-center gap-2 px-5 py-2 rounded-xl bg-unjbg-navy text-white text-sm font-bold hover:bg-unjbg-navy/90 disabled:opacity-60"
+            >
+              {savingIndividual && <Loader2 className="w-4 h-4 animate-spin" />}
+              Emitir Orden de Pago
+            </button>
+          </div>
+        </form>
       </Modal>
 
       {/* MODAL: GENERAR CUOTAS MASIVAS */}

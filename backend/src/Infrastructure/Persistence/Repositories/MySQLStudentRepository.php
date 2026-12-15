@@ -38,11 +38,20 @@ final class MySQLStudentRepository implements StudentRepositoryInterface
 
         if ($busqueda !== null && trim($busqueda) !== '') {
             $like = '%' . trim($busqueda) . '%';
-            $sql .= ' AND (codigo_universitario LIKE :q1 OR estudiante LIKE :q2 OR dni LIKE :q3 OR email_institucional LIKE :q4)';
+            $sql .= " AND (
+                codigo_universitario LIKE :q1
+                OR estudiante LIKE :q2
+                OR dni LIKE :q3
+                OR email_institucional LIKE :q4
+                OR CONCAT(nombres, ' ', apellidos) LIKE :q5
+                OR CONCAT(apellidos, ' ', nombres) LIKE :q6
+            )";
             $params[':q1'] = $like;
             $params[':q2'] = $like;
             $params[':q3'] = $like;
             $params[':q4'] = $like;
+            $params[':q5'] = $like;
+            $params[':q6'] = $like;
         }
 
         $sql .= ' ORDER BY codigo_universitario ASC';

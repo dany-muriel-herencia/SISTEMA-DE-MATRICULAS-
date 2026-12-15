@@ -108,6 +108,7 @@ return static function (Router $router): void {
     $router->get('/api/v1/finance/conceptos', [FinanceController::class, 'listarConceptos']);
     $router->post('/api/v1/finance/conceptos/guardar', [FinanceController::class, 'guardarConcepto']);
     $router->post('/api/v1/finance/cuotas/generar', [FinanceController::class, 'generarCuotas']);
+    $router->post('/api/v1/finance/deudas/emitir', [FinanceController::class, 'emitirDeudaIndividual']);
     $router->get('/api/v1/finance/deudas/{idEstudiante}', [FinanceController::class, 'listarDeudasEstudiante']);
     $router->get('/api/v1/finance/comprobantes/{idEstudiante}', [FinanceController::class, 'listarComprobantesEstudiante']);
     $router->get('/api/v1/finance/seguimiento', [FinanceController::class, 'listarSeguimiento']);

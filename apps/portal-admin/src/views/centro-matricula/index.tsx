@@ -13,12 +13,18 @@ import {
   XCircle,
   Clock,
   Zap,
+  Search,
+  Plus,
+  UserCheck,
+  Calendar,
+  AlertCircle,
 } from 'lucide-react';
 import { api, extractApiError } from '../../services/api';
 import { usePeriodStore } from '../../store/periodStore';
 import { useToastStore } from '../../store/toastStore';
 import type { ApiResponse } from '../../types/api';
 import type {
+  BloqueHorarioRow,
   ColaMatriculaRow,
   EstudianteRow,
   MatriculaConsultaResponse,
@@ -31,6 +37,33 @@ import { Modal } from '../../components/ui/Modal';
 type TabMat = 'cola' | 'vacantes' | 'manual';
 
 const BuildingIcon = Building2;
+
+const DIAS_SEMANA: BloqueHorarioRow['dia_semana'][] = [
+  'LUNES',
+  'MARTES',
+  'MIERCOLES',
+  'JUEVES',
+  'VIERNES',
+  'SABADO',
+];
+
+const DIA_SHORT: Record<string, string> = {
+  LUNES: 'Lun',
+  MARTES: 'Mar',
+  MIERCOLES: 'Mié',
+  JUEVES: 'Jue',
+  VIERNES: 'Vie',
+  SABADO: 'Sáb',
+};
+
+function hhmm(timeStr: string): string {
+  return (timeStr || '').slice(0, 5);
+}
+
+function toMinutes(timeStr: string): number {
+  const parts = (timeStr || '00:00').split(':').map(Number);
+  return (parts[0] || 0) * 60 + (parts[1] || 0);
+}
 
 export const CentroMatriculaView: React.FC = () => {
   const showToast = useToastStore((s) => s.showToast);
@@ -54,6 +87,7 @@ export const CentroMatriculaView: React.FC = () => {
   const [savingConfig, setSavingConfig] = useState(false);
   const [vacantes, setVacantes] = useState<SeccionVacanteRow[]>([]);
   const [estudiantes, setEstudiantes] = useState<EstudianteRow[]>([]);
+  const [bloquesPeriodo, setBloquesPeriodo] = useState<BloqueHorarioRow[]>([]);
 
   // Filtros Vacantes
   const [vacCiclo, setVacCiclo] = useState('ALL');
@@ -63,6 +97,8 @@ export const CentroMatriculaView: React.FC = () => {
   const [ampliarCupos, setAmpliarCupos] = useState(5);
 
   // Tab 3: Matrícula Manual y Excepciones
+  const [manualStudentQuery, setManualStudentQuery] = useState('');
+  const [manualOfertaFilter, setManualOfertaFilter] = useState('');
   const [manualEstId, setManualEstId] = useState<number>(0);
   const [manualLoading, setManualLoading] = useState(false);
   const [manualConsulta, setManualConsulta] = useState<MatriculaConsultaResponse | null>(null);
@@ -88,7 +124,7 @@ export const CentroMatriculaView: React.FC = () => {
   const loadBase = useCallback(async () => {
     setLoading(true);
     try {
-      const [rCola, rCfg, rVac, rEst] = await Promise.all([
+      const [rCola, rCfg, rVac, rEst, rBlq] = await Promise.all([
         api.get<ApiResponse<ColaMatriculaRow[]>>(`/enrollment/cola/${idPeriodo}`),
         api
           .get<
@@ -97,6 +133,9 @@ export const CentroMatriculaView: React.FC = () => {
           .catch(() => null),
         api.get<ApiResponse<SeccionVacanteRow[]>>(`/schedules/vacantes/${idPeriodo}`),
         api.get<ApiResponse<EstudianteRow[]>>('/students'),
+        api
+          .get<ApiResponse<BloqueHorarioRow[]>>(`/schedules/bloques/${idPeriodo}`)
+          .catch(() => null),
       ]);
 
       if (rCola.data?.ok && rCola.data.data) setCola(rCola.data.data);
@@ -104,9 +143,11 @@ export const CentroMatriculaView: React.FC = () => {
       if (rVac.data?.ok && rVac.data.data) setVacantes(rVac.data.data);
       if (rEst.data?.ok && rEst.data.data) {
         setEstudiantes(rEst.data.data);
-        if (rEst.data.data.length > 0) {
-          setManualEstId((prev) => prev || rEst.data.data![0].id_estudiante);
-        }
+      }
+      if (rBlq?.data?.ok && rBlq.data.data) {
+        setBloquesPeriodo(rBlq.data.data);
+      } else {
+        setBloquesPeriodo([]);
       }
     } catch (err) {
       showToast(extractApiError(err, 'No se pudo cargar el centro de matrícula.'), 'error');
@@ -320,18 +361,125 @@ export const CentroMatriculaView: React.FC = () => {
   );
 
   // Acciones Tab 3 (Matrícula Manual)
-  const toggleSeccionManual = (idSec: number) => {
-    setSelectedSecciones((prev) =>
-      prev.includes(idSec) ? prev.filter((id) => id !== idSec) : [...prev, idSec]
-    );
+  const filteredManualStudents = useMemo(() => {
+    const q = manualStudentQuery.trim().toLowerCase();
+    if (!q) return estudiantes.slice(0, 8);
+    return estudiantes
+      .filter(
+        (e) =>
+          e.codigo_universitario.toLowerCase().includes(q) ||
+          e.dni.includes(q) ||
+          e.estudiante.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [estudiantes, manualStudentQuery]);
+
+  const handleSelectManualStudent = (est: EstudianteRow) => {
+    setManualEstId(est.id_estudiante);
+    loadManualStudent(est.id_estudiante);
   };
 
-  const selectedCreditsSum = useMemo(() => {
+  const toggleSeccionManual = (idSec: number) => {
     const oferta = manualOferta?.oferta || [];
-    return oferta
-      .filter((o) => selectedSecciones.includes(o.id_seccion))
-      .reduce((s, o) => s + Number(o.creditos), 0);
+    const targetSec = oferta.find((o) => o.id_seccion === idSec);
+    setSelectedSecciones((prev) => {
+      if (prev.includes(idSec)) {
+        return prev.filter((id) => id !== idSec);
+      }
+      const sameCourseIds = targetSec
+        ? new Set(
+            oferta
+              .filter((o) => o.id_curso === targetSec.id_curso)
+              .map((o) => o.id_seccion)
+          )
+        : new Set<number>();
+      return [...prev.filter((id) => !sameCourseIds.has(id)), idSec];
+    });
+  };
+
+  const manualCicloObjetivo = Number(
+    manualOferta?.estudiante?.ciclo_objetivo ??
+      manualOferta?.estudiante?.ciclo_actual ??
+      estudiantes.find((e) => e.id_estudiante === manualEstId)?.ciclo_actual ??
+      1
+  );
+
+  const manualCreditosMax = Number(manualOferta?.estudiante?.creditos_permitidos ?? 22);
+  const manualCreditosBase = Number(
+    manualOferta?.estudiante?.creditos_base_ciclo ?? manualCreditosMax
+  );
+  const manualCreditosBono = Number(manualOferta?.estudiante?.creditos_bono_merito ?? 0);
+
+  const manualOfertaFiltered = useMemo(() => {
+    const base = (manualOferta?.oferta ?? [])
+      .filter((o) => Number(o.ya_aprobado ?? 0) !== 1)
+      .sort((a, b) => {
+        const aDes = Number(a.veces_desaprobado ?? 0) > 0 || a.ciclo < manualCicloObjetivo ? 0 : a.ciclo === manualCicloObjetivo ? 1 : 2;
+        const bDes = Number(b.veces_desaprobado ?? 0) > 0 || b.ciclo < manualCicloObjetivo ? 0 : b.ciclo === manualCicloObjetivo ? 1 : 2;
+        if (aDes !== bDes) return aDes - bDes;
+        if (a.ciclo !== b.ciclo) return a.ciclo - b.ciclo;
+        return a.codigo_curso.localeCompare(b.codigo_curso);
+      });
+    const q = manualOfertaFilter.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter(
+      (o) =>
+        o.codigo_curso.toLowerCase().includes(q) ||
+        o.curso.toLowerCase().includes(q) ||
+        o.docente.toLowerCase().includes(q) ||
+        o.codigo_seccion.toLowerCase().includes(q)
+    );
+  }, [manualOferta, manualOfertaFilter, manualCicloObjetivo]);
+
+  const manualSelectedCourses = useMemo(() => {
+    const oferta = manualOferta?.oferta || [];
+    return oferta.filter((o) => selectedSecciones.includes(o.id_seccion));
   }, [manualOferta, selectedSecciones]);
+
+  const selectedCreditsSum = useMemo(
+    () => manualSelectedCourses.reduce((s, o) => s + Number(o.creditos), 0),
+    [manualSelectedCourses]
+  );
+
+  const hasActiveExistingMatricula = Boolean(
+    manualConsulta?.cabecera && manualConsulta.cabecera.estado_matricula !== 'ANULADA'
+  );
+
+  const manualActiveSectionIds = useMemo(() => {
+    if (hasActiveExistingMatricula) {
+      return new Set(
+        (manualConsulta?.cursos ?? [])
+          .filter((c) => c.estado_curso !== 'RETIRADO')
+          .map((c) => c.id_seccion)
+      );
+    }
+    return new Set(selectedSecciones);
+  }, [hasActiveExistingMatricula, manualConsulta, selectedSecciones]);
+
+  const manualScheduleBlocks = useMemo(
+    () => bloquesPeriodo.filter((b) => manualActiveSectionIds.has(b.id_seccion)),
+    [bloquesPeriodo, manualActiveSectionIds]
+  );
+
+  const manualConflictingBlockIds = useMemo(() => {
+    const conflicts = new Set<number>();
+    for (let i = 0; i < manualScheduleBlocks.length; i += 1) {
+      const a = manualScheduleBlocks[i];
+      const aIni = toMinutes(a.hora_inicio);
+      const aFin = toMinutes(a.hora_fin);
+      for (let j = i + 1; j < manualScheduleBlocks.length; j += 1) {
+        const b = manualScheduleBlocks[j];
+        if (a.dia_semana !== b.dia_semana) continue;
+        const bIni = toMinutes(b.hora_inicio);
+        const bFin = toMinutes(b.hora_fin);
+        if (aIni < bFin && aFin > bIni) {
+          conflicts.add(a.id_horario);
+          conflicts.add(b.id_horario);
+        }
+      }
+    }
+    return conflicts;
+  }, [manualScheduleBlocks]);
 
   const handleRegistrarManual = async () => {
     if (!idPeriodo) {
@@ -917,129 +1065,183 @@ export const CentroMatriculaView: React.FC = () => {
       {/* TAB 3: MATRÍCULA MANUAL Y EXCEPCIONES */}
       {activeTab === 'manual' && (
         <div className="space-y-5">
-          {/* Bloque 1: Selector de Estudiante */}
-          <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          {/* Bloque 1: Buscador de Estudiante estilo Rectificaciones */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-bold text-[#0A2540]">
-                  Bloque 1: Identificar Estudiante para Matrícula Manual
+                  Estación de Matrícula Manual y Excepciones
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Consulte la oferta del estudiante o gestione su matrícula existente con excepciones RD.
+                  Busque al estudiante por código universitario, DNI o apellidos para armar su horario o gestionar su matrícula existente.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <select
-                  value={manualEstId}
-                  onChange={(e) => setManualEstId(Number(e.target.value))}
-                  className="px-3 py-2 border border-slate-300 rounded-lg text-xs font-semibold min-w-[280px]"
-                >
-                  {estudiantes.map((e) => (
-                    <option key={e.id_estudiante} value={e.id_estudiante}>
-                      {e.codigo_universitario} - {e.estudiante} ({e.estado_academico})
-                    </option>
-                  ))}
-                </select>
+              {manualStudentInfo && (
                 <button
                   type="button"
-                  onClick={() => loadManualStudent(manualEstId)}
-                  className="px-3.5 py-2 bg-[#0A2540] text-white text-xs font-bold rounded-lg"
+                  onClick={() => loadManualStudent(manualStudentInfo.id_estudiante)}
+                  disabled={manualLoading}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 self-start"
                 >
-                  Consultar
+                  <RefreshCw className={`w-3.5 h-3.5 ${manualLoading ? 'animate-spin' : ''}`} />
+                  Recargar estudiante
                 </button>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={manualStudentQuery}
+                  onChange={(e) => setManualStudentQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && filteredManualStudents.length > 0) {
+                      e.preventDefault();
+                      handleSelectManualStudent(filteredManualStudents[0]);
+                    }
+                  }}
+                  placeholder="Escribir código universitario, DNI o nombres / apellidos del estudiante..."
+                  className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm outline-none focus:border-[#0A2540]"
+                />
               </div>
+
+              {filteredManualStudents.length === 0 ? (
+                <div className="text-xs text-slate-500 py-1">
+                  No se encontraron estudiantes que coincidan con &ldquo;{manualStudentQuery}&rdquo;.
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {filteredManualStudents.map((est) => {
+                    const active = manualEstId === est.id_estudiante;
+                    return (
+                      <button
+                        key={est.id_estudiante}
+                        type="button"
+                        onClick={() => handleSelectManualStudent(est)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                          active
+                            ? 'bg-[#0A2540] text-white border-[#0A2540] shadow-sm'
+                            : 'bg-white text-slate-700 border-slate-200 hover:border-[#0A2540]/50'
+                        }`}
+                      >
+                        <span className="font-mono font-bold mr-1.5">{est.codigo_universitario}</span>
+                        {est.estudiante}
+                        <span className={`ml-1.5 text-[10px] ${active ? 'text-amber-300' : 'text-slate-400'}`}>
+                          ({est.codigo_escuela})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {manualStudentInfo && (
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="rounded-2xl border border-[#0A2540]/15 bg-[#0A2540]/[0.03] p-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <span className="font-extrabold text-slate-900 text-sm">
-                    {manualStudentInfo.estudiante}
-                  </span>
-                  <span className="ml-2 font-mono font-bold text-blue-700">
-                    {manualStudentInfo.codigo_universitario}
-                  </span>
-                  <p className="text-slate-600 mt-0.5">
-                    {manualStudentInfo.escuela} • {manualStudentInfo.codigo_plan} • Ciclo{' '}
-                    {manualStudentInfo.ciclo_actual} • PPA:{' '}
-                    <strong>{manualStudentInfo.promedio_ponderado}</strong>
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A2540] text-white">
+                      {manualStudentInfo.codigo_universitario}
+                    </span>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      {manualStudentInfo.estudiante}
+                    </h2>
+                    <Badge color={manualStudentInfo.estado_academico === 'REGULAR' ? 'emerald' : 'amber'}>
+                      {manualStudentInfo.estado_academico}
+                    </Badge>
+                  </div>
+                  <div className="text-xs text-slate-600 mt-1">
+                    {manualStudentInfo.escuela} · Ciclo {manualStudentInfo.ciclo_actual} · Plan{' '}
+                    {manualStudentInfo.codigo_plan} · PPA:{' '}
+                    <strong className="font-mono">{manualStudentInfo.promedio_ponderado}</strong>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 flex-wrap">
+
+                <div className="flex items-center gap-2 flex-wrap text-xs">
                   <Badge color={manualStudentInfo.apto_medico ? 'emerald' : 'rose'}>
                     {manualStudentInfo.apto_medico ? 'Apto Médico' : 'Sin Apto Médico'}
                   </Badge>
-                  <Badge
-                    color={
-                      Number(manualStudentInfo.saldo_deuda_pendiente) > 0 ? 'amber' : 'emerald'
-                    }
-                  >
+                  <Badge color={Number(manualStudentInfo.saldo_deuda_pendiente) > 0 ? 'amber' : 'emerald'}>
                     Deuda: S/. {Number(manualStudentInfo.saldo_deuda_pendiente || 0).toFixed(2)}
                   </Badge>
-                  <Badge color="blue">
-                    Límite:{' '}
-                    {manualOferta?.estudiante?.creditos_permitidos ?? 22} Cr.
-                  </Badge>
+                  <div className="bg-white px-3 py-1.5 rounded-xl border border-slate-200">
+                    <span className="text-slate-400 uppercase font-bold text-[10px] mr-1.5">Créditos máx:</span>
+                    <span className="font-extrabold text-[#0A2540]">
+                      {hasActiveExistingMatricula
+                        ? `${manualConsulta?.cabecera?.total_creditos ?? 0} / ${manualCreditosMax}`
+                        : `${selectedCreditsSum} / ${manualCreditosMax}`}
+                    </span>
+                    <span className="ml-1.5 text-[10px] font-semibold text-slate-500">
+                      {manualCreditosBono > 0
+                        ? `(Base ${manualCreditosBase} + ${manualCreditosBono} mérito)`
+                        : `(Base ciclo ${manualCreditosBase})`}
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
           </div>
 
-          {manualLoading ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-              <Loader2 className="w-5 h-5 animate-spin inline mr-2 text-[#0A2540]" />
-              Cargando expediente de matrícula...
+          {!manualEstId || !manualStudentInfo ? (
+            <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-12 text-center text-slate-500 text-sm">
+              <UserCheck className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+              Busque y seleccione un estudiante arriba para cargar su oferta académica, horario semanal y matrícula manual.
             </div>
-          ) : manualConsulta?.cabecera ? (
-            /* Matrícula ya existente en el periodo */
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-[#0A2540]">
-                      Matrícula Existente #{manualConsulta.cabecera.nro_constancia}
-                    </h3>
-                    <Badge
-                      color={
-                        manualConsulta.cabecera.estado_matricula === 'CONFIRMADA'
-                          ? 'emerald'
-                          : manualConsulta.cabecera.estado_matricula === 'ANULADA'
-                          ? 'rose'
-                          : 'amber'
-                      }
-                      dot
-                    >
-                      {manualConsulta.cabecera.estado_matricula}
-                    </Badge>
+          ) : manualLoading ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-12 text-center text-xs text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-[#0A2540]" />
+              Cargando oferta y horario de {manualStudentInfo.estudiante}...
+            </div>
+          ) : hasActiveExistingMatricula && manualConsulta?.cabecera ? (
+            /* Matrícula ya existente en el periodo con Horario Semanal */
+            <div className="space-y-5">
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-sm font-bold text-[#0A2540]">
+                        Matrícula Existente #{manualConsulta.cabecera.nro_constancia}
+                      </h3>
+                      <Badge
+                        color={
+                          manualConsulta.cabecera.estado_matricula === 'CONFIRMADA'
+                            ? 'emerald'
+                            : 'amber'
+                        }
+                        dot
+                      >
+                        {manualConsulta.cabecera.estado_matricula}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Tipo: {manualConsulta.cabecera.tipo_matricula} • Total:{' '}
+                      <strong>{manualConsulta.cabecera.total_creditos} Cr.</strong>
+                      {manualConsulta.cabecera.creditos_adicionales > 0 &&
+                        ` (+${manualConsulta.cabecera.creditos_adicionales} Cr. por excepción)`}
+                    </p>
                   </div>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Tipo: {manualConsulta.cabecera.tipo_matricula} • Total:{' '}
-                    <strong>{manualConsulta.cabecera.total_creditos} Cr.</strong>
-                    {manualConsulta.cabecera.creditos_adicionales > 0 &&
-                      ` (+${manualConsulta.cabecera.creditos_adicionales} Cr. por excepción)`}
-                  </p>
-                </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setExcepModalOpen(true)}
-                    className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1.5"
-                  >
-                    <ShieldAlert className="w-4 h-4 text-amber-700" />
-                    Aplicar Excepción RD
-                  </button>
-                  {manualConsulta.cabecera.estado_matricula === 'PENDIENTE' && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      disabled={busy}
-                      onClick={handleConfirmarMatricula}
-                      className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"
+                      onClick={() => setExcepModalOpen(true)}
+                      className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg text-xs font-bold flex items-center gap-1.5"
                     >
-                      Confirmar Matrícula
+                      <ShieldAlert className="w-4 h-4 text-amber-700" />
+                      Aplicar Excepción RD
                     </button>
-                  )}
-                  {manualConsulta.cabecera.estado_matricula !== 'ANULADA' && (
+                    {manualConsulta.cabecera.estado_matricula === 'PENDIENTE' && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleConfirmarMatricula}
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold"
+                      >
+                        Confirmar Matrícula
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busy}
@@ -1048,185 +1250,435 @@ export const CentroMatriculaView: React.FC = () => {
                     >
                       Anular Matrícula
                     </button>
-                  )}
+                  </div>
                 </div>
-              </div>
 
-              <table className="w-full text-left text-xs border-collapse">
-                <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-                  <tr>
-                    <th className="py-2.5 px-3">Código</th>
-                    <th className="py-2.5 px-3">Asignatura</th>
-                    <th className="py-2.5 px-3 text-center">Sección</th>
-                    <th className="py-2.5 px-3 text-center">Créditos</th>
-                    <th className="py-2.5 px-3">Estado</th>
-                    <th className="py-2.5 px-3 text-right">Acción</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {manualConsulta.cursos.map((cur) => (
-                    <tr key={cur.id_detalle}>
-                      <td className="py-2.5 px-3 font-mono font-bold text-blue-700">
-                        {cur.codigo_curso}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold">{cur.nombre_curso}</td>
-                      <td className="py-2.5 px-3 text-center font-mono">
-                        {cur.codigo_seccion} ({cur.codigo_aula})
-                      </td>
-                      <td className="py-2.5 px-3 text-center font-bold">{cur.creditos}</td>
-                      <td className="py-2.5 px-3">
-                        <Badge color={cur.estado_curso === 'INSCRITO' ? 'emerald' : 'rose'}>
-                          {cur.estado_curso}
-                        </Badge>
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        {cur.estado_curso === 'INSCRITO' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => handleRetirarCurso(cur.id_seccion)}
-                            className="px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded border border-rose-200 inline-flex items-center gap-1"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            Retirar
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            /* Bloque 2: Registro Completo de Nueva Matrícula Manual con Excepciones */
-            <div className="bg-white border border-slate-200 rounded-xl p-5 shadow-xs space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                <div>
-                  <h3 className="text-sm font-bold text-[#0A2540]">
-                    Bloque 2: Registro Directo de Matrícula Manual y Autorizaciones
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    El estudiante aún no tiene matrícula en el periodo. Seleccione las secciones y autorice excepciones si corresponde.
-                  </p>
+                {/* Horario Semanal Actual */}
+                <div className="rounded-xl border border-slate-200 overflow-hidden">
+                  <div className="px-4 py-2.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
+                    <h4 className="text-xs font-extrabold text-slate-900 flex items-center gap-2">
+                      <Calendar className="w-4 h-4 text-[#0A2540]" />
+                      Horario Semanal Matriculado ({manualScheduleBlocks.length} bloques)
+                    </h4>
+                  </div>
+                  <div className="p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {DIAS_SEMANA.map((dia) => {
+                      const dayBlocks = manualScheduleBlocks
+                        .filter((b) => b.dia_semana === dia)
+                        .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
+                      return (
+                        <div key={dia} className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 min-h-[96px]">
+                          <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A2540] border-b border-slate-200 pb-1 mb-2">
+                            {DIA_SHORT[dia] ?? dia} ({dayBlocks.length})
+                          </div>
+                          <div className="space-y-1.5">
+                            {dayBlocks.length === 0 ? (
+                              <div className="text-[11px] text-slate-400 italic py-1">Sin clases</div>
+                            ) : (
+                              dayBlocks.map((b) => (
+                                <div
+                                  key={b.id_horario}
+                                  className="p-2 rounded-lg bg-white border-l-4 border-l-[#0A2540] border border-slate-200 shadow-xs"
+                                >
+                                  <div className="text-[10px] font-mono font-bold text-[#0A2540]">
+                                    {hhmm(b.hora_inicio)} – {hhmm(b.hora_fin)} · {b.codigo_aula}
+                                  </div>
+                                  <div className="text-[11px] font-bold text-slate-800 leading-tight mt-0.5">
+                                    {b.codigo_curso} ({b.codigo_seccion})
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 truncate">{b.curso}</div>
+                                </div>
+                              ))
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
-                <div className="text-xs font-bold bg-blue-50 text-[#0A2540] px-3 py-1.5 rounded-lg border border-blue-200">
-                  Seleccionados: {selectedSecciones.length} cursos ({selectedCreditsSum} Cr. / Máx:{' '}
-                  {manualOferta?.estudiante?.creditos_permitidos ?? 22})
-                </div>
-              </div>
 
-              {/* Opciones de Bypass Administrativo */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-amber-50/60 border border-amber-200 rounded-xl p-4 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={bypassSobrepaso}
-                    onChange={(e) => setBypassSobrepaso(e.target.checked)}
-                    className="rounded text-[#0A2540]"
-                  />
-                  Autorizar Sobrepaso de Créditos
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={bypassCruce}
-                    onChange={(e) => setBypassCruce(e.target.checked)}
-                    className="rounded text-[#0A2540]"
-                  />
-                  Autorizar Cruce de Horarios
-                </label>
-                <div>
-                  <input
-                    type="text"
-                    value={numeroRd}
-                    onChange={(e) => setNumeroRd(e.target.value)}
-                    placeholder="N° Resolución RD (ej. RD-2026-089)"
-                    className="w-full px-3 py-1.5 border border-amber-300 rounded-lg bg-white font-mono text-xs"
-                  />
-                </div>
-              </div>
-
-              {/* Tabla de Secciones Ofertadas */}
-              <div className="overflow-x-auto border border-slate-200 rounded-lg">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-slate-50 font-bold text-slate-600 border-b border-slate-200">
+                  <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
                     <tr>
-                      <th className="py-2.5 px-3 w-10 text-center">Sel.</th>
-                      <th className="py-2.5 px-3">Ciclo / Curso</th>
-                      <th className="py-2.5 px-3">Sección & Horario</th>
-                      <th className="py-2.5 px-3 text-center">Créd.</th>
-                      <th className="py-2.5 px-3 text-center">Vacantes</th>
-                      <th className="py-2.5 px-3 text-center">Prerreq.</th>
+                      <th className="py-2.5 px-3">Código</th>
+                      <th className="py-2.5 px-3">Asignatura</th>
+                      <th className="py-2.5 px-3 text-center">Sección</th>
+                      <th className="py-2.5 px-3 text-center">Créditos</th>
+                      <th className="py-2.5 px-3">Estado</th>
+                      <th className="py-2.5 px-3 text-right">Acción</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {(manualOferta?.oferta || []).map((o) => {
-                      const checked = selectedSecciones.includes(o.id_seccion);
-                      return (
-                        <tr
-                          key={o.id_seccion}
-                          onClick={() => toggleSeccionManual(o.id_seccion)}
-                          className={`cursor-pointer hover:bg-blue-50/40 ${
-                            checked ? 'bg-blue-50/70' : ''
-                          }`}
-                        >
-                          <td className="py-2.5 px-3 text-center">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => {}}
-                              className="rounded text-blue-700"
-                            />
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="font-bold text-slate-900">
-                              {o.codigo_curso} - {o.curso}
-                            </span>
-                            <span className="block text-[10px] text-slate-500">
-                              Ciclo {o.ciclo} • {o.tipo}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3">
-                            <span className="font-semibold text-blue-800">
-                              Sec. {o.codigo_seccion} ({o.codigo_aula})
-                            </span>
-                            <span className="block text-[10px] text-slate-500">
-                              {o.horario_resumen}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center font-bold">{o.creditos}</td>
-                          <td className="py-2.5 px-3 text-center font-mono font-bold">
-                            <span
-                              className={
-                                o.vacantes_libres > 0 ? 'text-emerald-700' : 'text-rose-600'
-                              }
+                    {manualConsulta.cursos.map((cur) => (
+                      <tr key={cur.id_detalle}>
+                        <td className="py-2.5 px-3 font-mono font-bold text-blue-700">
+                          {cur.codigo_curso}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold">{cur.nombre_curso}</td>
+                        <td className="py-2.5 px-3 text-center font-mono">
+                          {cur.codigo_seccion} ({cur.codigo_aula})
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-bold">{cur.creditos}</td>
+                        <td className="py-2.5 px-3">
+                          <Badge color={cur.estado_curso === 'INSCRITO' ? 'emerald' : 'rose'}>
+                            {cur.estado_curso}
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {cur.estado_curso === 'INSCRITO' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => handleRetirarCurso(cur.id_seccion)}
+                              className="px-2 py-1 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded border border-rose-200 inline-flex items-center gap-1"
                             >
-                              {o.vacantes_libres} libres
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <Badge color={o.cumple_prerrequisitos === 1 ? 'emerald' : 'amber'}>
-                              {o.cumple_prerrequisitos === 1 ? 'Cumple' : 'Pendiente'}
-                            </Badge>
-                          </td>
-                        </tr>
-                      );
-                    })}
+                              <Trash2 className="w-3 h-3" />
+                              Retirar
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
+            </div>
+          ) : (
+            /* Bloque 2: Bento Grid 12 columnas estilo Rectificaciones para nueva matrícula */
+            <div className="space-y-4">
+              {manualConsulta?.cabecera?.estado_matricula === 'ANULADA' && (
+                <div className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  La matrícula anterior (#{manualConsulta.cabecera.nro_constancia}) figura como ANULADA. Puede registrar una nueva matrícula manual aquí abajo.
+                </div>
+              )}
 
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={busy || selectedSecciones.length === 0}
-                  onClick={handleRegistrarManual}
-                  className="px-5 py-2.5 bg-[#0A2540] hover:bg-[#123963] disabled:opacity-60 text-white text-xs font-bold rounded-xl shadow flex items-center gap-2"
-                >
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
-                  Registrar Matrícula Manual ({selectedCreditsSum} Cr.)
-                </button>
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                {/* IZQUIERDA: OFERTA ACADÉMICA DISPONIBLE (5 cols) */}
+                <div className="xl:col-span-5 rounded-2xl border border-slate-200 bg-white flex flex-col overflow-hidden shadow-xs">
+                  <div className="p-4 border-b border-slate-200 bg-slate-50/70 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Oferta Académica Disponible ({manualOfertaFiltered.length})
+                      </h3>
+                    </div>
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={manualOfertaFilter}
+                        onChange={(e) => setManualOfertaFilter(e.target.value)}
+                        placeholder="Filtrar curso, código, sección o docente..."
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs outline-none focus:border-[#0A2540]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-[600px] overflow-y-auto">
+                    {manualOfertaFiltered.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-400">
+                        No hay cursos en la oferta para mostrar.
+                      </div>
+                    ) : (
+                      manualOfertaFiltered.map((o) => {
+                        const isSelected = selectedSecciones.includes(o.id_seccion);
+                        const hasVacantes = Number(o.vacantes_libres) > 0;
+                        const cumplePrereq = Number(o.cumple_prerrequisitos) === 1;
+                        const replacedCourseCredits = manualSelectedCourses
+                          .filter((s) => s.id_curso === o.id_curso)
+                          .reduce((sum, s) => sum + Number(s.creditos), 0);
+                        const excedeCreditos =
+                          !isSelected &&
+                          selectedCreditsSum - replacedCourseCredits + Number(o.creditos) >
+                            manualCreditosMax;
+                        const vecesDesapr = Number(o.veces_desaprobado ?? 0);
+                        const isAdelanto = o.ciclo > manualCicloObjetivo && vecesDesapr === 0;
+
+                        return (
+                          <div
+                            key={o.id_seccion}
+                            className={`p-3.5 transition space-y-2 ${
+                              isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50/80'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                    {o.codigo_curso}
+                                  </span>
+                                  <Badge color="blue">Sec. {o.codigo_seccion}</Badge>
+                                  {vecesDesapr > 0 && (
+                                    <Badge color="rose">
+                                      Jalado · {vecesDesapr === 1 ? '2da vez' : '3ra+ vez'}
+                                    </Badge>
+                                  )}
+                                  {isAdelanto && <Badge color="amber">Adelanto</Badge>}
+                                  {excedeCreditos && !bypassSobrepaso && (
+                                    <Badge color="rose">Excede créditos</Badge>
+                                  )}
+                                  <span className="text-[11px] text-slate-500 font-semibold">
+                                    Ciclo {o.ciclo} · {o.creditos} cr.
+                                  </span>
+                                </div>
+                                <div className="text-xs font-bold text-slate-900 mt-1">{o.curso}</div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                  {o.docente} · {o.codigo_aula}
+                                </div>
+                                <div className="text-[11px] font-mono text-[#0A2540] mt-0.5">
+                                  {o.horario_resumen || 'Horario por definir'}
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <Badge color={hasVacantes ? 'emerald' : 'rose'}>
+                                  {o.vacantes_libres} lib.
+                                </Badge>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-1">
+                              <span
+                                className={`text-[11px] font-semibold ${
+                                  cumplePrereq ? 'text-emerald-700' : 'text-rose-600'
+                                }`}
+                              >
+                                {cumplePrereq ? '✓ Prerrequisitos OK' : '✗ Sin prerrequisitos'}
+                              </span>
+
+                              <div className="flex items-center gap-1.5">
+                                {isSelected ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSeccionManual(o.id_seccion)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold hover:bg-rose-100"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    Quitar
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      busy ||
+                                      !hasVacantes ||
+                                      !cumplePrereq ||
+                                      (excedeCreditos && !bypassSobrepaso)
+                                    }
+                                    title={
+                                      excedeCreditos && !bypassSobrepaso
+                                        ? `Supera ${manualCreditosMax} cr. (active Autorizar Sobrepaso RD si aplica)`
+                                        : undefined
+                                    }
+                                    onClick={() => toggleSeccionManual(o.id_seccion)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0A2540] text-white text-[11px] font-bold hover:bg-[#133B66] disabled:opacity-45"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    Seleccionar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* DERECHA: HORARIO SEMANAL EN VIVO + SELECCIONADOS + EXCEPCIONES (7 cols) */}
+                <div className="xl:col-span-7 space-y-5">
+                  {/* Horario Semanal en Vivo */}
+                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+                    <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                        <Clock className="w-4 h-4 text-[#0A2540]" />
+                        Horario Semanal en Vivo ({manualScheduleBlocks.length} bloques)
+                      </h3>
+                      {manualConflictingBlockIds.size > 0 && (
+                        <Badge color={bypassCruce ? 'amber' : 'rose'}>
+                          {bypassCruce
+                            ? 'Cruce horario autorizado con RD'
+                            : 'Cruce horario detectado'}
+                        </Badge>
+                      )}
+                    </div>
+
+                    <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {DIAS_SEMANA.map((dia) => {
+                        const dayBlocks = manualScheduleBlocks
+                          .filter((b) => b.dia_semana === dia)
+                          .sort((a, b) => a.hora_inicio.localeCompare(b.hora_inicio));
+                        return (
+                          <div
+                            key={dia}
+                            className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 min-h-[110px]"
+                          >
+                            <div className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A2540] border-b border-slate-200 pb-1 mb-2">
+                              {DIA_SHORT[dia] ?? dia} ({dayBlocks.length})
+                            </div>
+                            <div className="space-y-1.5">
+                              {dayBlocks.length === 0 ? (
+                                <div className="text-[11px] text-slate-400 italic py-2">
+                                  Sin clases
+                                </div>
+                              ) : (
+                                dayBlocks.map((b) => {
+                                  const hasConflict = manualConflictingBlockIds.has(b.id_horario);
+                                  return (
+                                    <div
+                                      key={b.id_horario}
+                                      className={`p-2 rounded-lg border-l-4 border shadow-xs ${
+                                        hasConflict
+                                          ? 'bg-rose-50 border-rose-200 border-l-rose-600'
+                                          : 'bg-white border-slate-200 border-l-[#0A2540]'
+                                      }`}
+                                    >
+                                      <div
+                                        className={`text-[10px] font-mono font-bold ${
+                                          hasConflict ? 'text-rose-700' : 'text-[#0A2540]'
+                                        }`}
+                                      >
+                                        {hhmm(b.hora_inicio)} – {hhmm(b.hora_fin)} · {b.codigo_aula}
+                                      </div>
+                                      <div className="text-[11px] font-bold text-slate-800 leading-tight mt-0.5">
+                                        {b.codigo_curso} ({b.codigo_seccion})
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 truncate">
+                                        {b.curso}
+                                      </div>
+                                    </div>
+                                  );
+                                })
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Cursos Seleccionados + Excepciones RD */}
+                  <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+                    <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Cursos Seleccionados para Matrícula ({manualSelectedCourses.length})
+                      </h3>
+                      <div className="text-xs font-bold bg-blue-50 text-[#0A2540] px-3 py-1 rounded-lg border border-blue-200">
+                        {selectedCreditsSum} / {manualCreditosMax} Cr.
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-left">
+                        <thead className="bg-slate-50 text-slate-500 uppercase font-bold border-b border-slate-200">
+                          <tr>
+                            <th className="px-4 py-2.5">Curso</th>
+                            <th className="px-4 py-2.5">Sección / Aula</th>
+                            <th className="px-4 py-2.5 text-center">Créd.</th>
+                            <th className="px-4 py-2.5 text-right">Quitar</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {manualSelectedCourses.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="px-4 py-8 text-center text-slate-400">
+                                Seleccione cursos en la columna izquierda para armar la matrícula y previsualizar el horario.
+                              </td>
+                            </tr>
+                          ) : (
+                            manualSelectedCourses.map((o) => (
+                              <tr key={o.id_seccion} className="hover:bg-slate-50">
+                                <td className="px-4 py-2.5">
+                                  <div className="font-bold text-slate-900">{o.curso}</div>
+                                  <div className="font-mono text-[11px] text-slate-500">
+                                    {o.codigo_curso} · Ciclo {o.ciclo}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5">
+                                  <span className="font-bold text-slate-800">
+                                    Sec. {o.codigo_seccion}
+                                  </span>
+                                  <div className="text-[11px] text-slate-500">
+                                    {o.turno} · {o.codigo_aula}
+                                  </div>
+                                </td>
+                                <td className="px-4 py-2.5 text-center font-bold">{o.creditos}</td>
+                                <td className="px-4 py-2.5 text-right">
+                                  <button
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={() => toggleSeccionManual(o.id_seccion)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 font-bold hover:bg-rose-100"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                    Quitar
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="p-4 border-t border-slate-200 bg-slate-50/50 space-y-3">
+                      {/* Opciones de Bypass Administrativo */}
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 text-xs">
+                        <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={bypassSobrepaso}
+                            onChange={(e) => setBypassSobrepaso(e.target.checked)}
+                            className="rounded text-[#0A2540]"
+                          />
+                          Autorizar Sobrepaso de Créditos
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer font-semibold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={bypassCruce}
+                            onChange={(e) => setBypassCruce(e.target.checked)}
+                            className="rounded text-[#0A2540]"
+                          />
+                          Autorizar Cruce de Horarios
+                        </label>
+                        <div>
+                          <input
+                            type="text"
+                            value={numeroRd}
+                            onChange={(e) => setNumeroRd(e.target.value)}
+                            placeholder="N° Resolución RD (ej. RD-2026-089)"
+                            className="w-full px-3 py-1.5 border border-amber-300 rounded-lg bg-white font-mono text-xs"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs text-slate-500">
+                          {manualConflictingBlockIds.size > 0 && !bypassCruce && (
+                            <span className="text-rose-600 font-semibold">
+                              Hay cruce horario entre las secciones seleccionadas.
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          disabled={
+                            busy ||
+                            manualSelectedCourses.length === 0 ||
+                            (manualConflictingBlockIds.size > 0 && !bypassCruce)
+                          }
+                          onClick={handleRegistrarManual}
+                          className="px-5 py-2.5 bg-[#0A2540] hover:bg-[#123963] disabled:opacity-50 text-white text-xs font-bold rounded-xl shadow flex items-center gap-2"
+                        >
+                          {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                          <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
+                          Registrar Matrícula Manual ({selectedCreditsSum} Cr.)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}

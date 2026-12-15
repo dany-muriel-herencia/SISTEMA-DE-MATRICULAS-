@@ -309,18 +309,20 @@ $finRepo = new class implements FinanceRepositoryInterface {
     public function listarDeudasEstudiante(int $idEstudiante): array { return []; }
     public function listarComprobantesEstudiante(int $idEstudiante): array { return []; }
     public function listarMorosos(?int $idPeriodo = null): array { return []; }
-    public function listarSeguimientoPagos(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null): array { return [['id_deuda' => 10]]; }
-    public function obtenerResumenFinanciero(?int $idPeriodo = null): array { return ['kpis' => ['total_deudas' => 1], 'por_metodo' => []]; }
+    public function listarSeguimientoPagos(?int $idPeriodo = null, ?int $idEscuela = null, ?string $estado = null, ?string $busqueda = null, ?int $idFacultad = null): array { return [['id_deuda' => 10]]; }
+    public function obtenerResumenFinanciero(?int $idPeriodo = null, ?int $idFacultad = null, ?int $idEscuela = null): array { return ['kpis' => ['total_deudas' => 1, 'estudiantes_con_deuda' => 1], 'por_metodo' => []]; }
     public function guardarConceptoOGenerarCuotas(array $p, int $idAdmin): array { return ['totalAfectados' => 10, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
+    public function emitirDeudaIndividual(int $idEstudiante, int $idConcepto, int $idPeriodo, ?string $fechaVencimiento, int $idAdmin): array { return ['idDeuda' => 99, 'codigo' => 'EXITO', 'mensaje' => 'OK']; }
     public function registrarPago(int $idDeuda, ?int $idAdmin, float $monto, string $metodo, string $nroOperacion): array { return ['codigo' => 'EXITO', 'mensaje' => 'OK']; }
 };
 $finUc = new FinanceUseCase($finRepo);
 $assert(
-    'FinanceUseCase (concepto, seguimiento, resumen, cuotas Cursor #1 y pago)',
+    'FinanceUseCase (concepto, seguimiento, resumen, cuotas Cursor #1, emisión individual y pago)',
     $finUc->guardarConcepto(['codigoTupa' => 'T-1', 'nombre' => 'Mat', 'monto' => 35], 1)->ok
         && count($finUc->listarSeguimiento(2)) === 1
         && ($finUc->obtenerResumen(2)['kpis']['total_deudas'] ?? 0) === 1
         && $finUc->generarCuotasMasivas(1, 2, null, 1)->ok
+        && $finUc->emitirDeudaIndividual(1, 1, 2, null, 1)->ok
         && $finUc->registrarPago(6, 1, 35.0, 'ventanilla', 'OP-1')->ok
 );
 
